@@ -1,4 +1,4 @@
-"""gen_macros (T9.3 S2, S5; D1405): results/ → numbers.tex, strict by default, --check for staleness."""
+"""gen_macros (T9.3 S2, S5; D1405): results/ → numbers.tex; strict by default; --check."""
 
 import shutil
 from pathlib import Path

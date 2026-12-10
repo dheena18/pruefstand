@@ -92,7 +92,7 @@ def http_status(url: str) -> int:
 
 
 def check(entries: Sequence[Entry], resolve: Resolve | None) -> list[str]:
-    """One finding per entry without a DOI/URL, with a malformed DOI, or (if ``resolve``) unresolved."""
+    """Findings: no DOI/URL, a malformed DOI, or (with ``resolve``) an unresolved target."""
     out = []
     for entry in entries:
         url = target(entry)

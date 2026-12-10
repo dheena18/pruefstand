@@ -1,16 +1,16 @@
-"""Rows of ``results/`` turned into report macros (T9.3 S2; D1405).
+r"""Rows of ``results/`` turned into report macros (T9.3 S2; D1405).
 
-Every function here is pure: it gets parsed input (CSV rows as dicts, a YAML mapping) and returns
-``{macro_name: value}``. Names are stable TeX control words (letters only): digits become words
-digit by digit (``gemma3:12b`` → ``GemmaThreeOneTwoB``), the provider prefix before ``/`` is dropped.
+Every function here is pure: it gets parsed input (CSV rows as dicts, a YAML mapping) and
+returns ``{macro_name: value}``. Names are stable TeX control words (letters only): digits become
+words digit by digit (``gemma3:12b`` → ``GemmaThreeOneTwoB``); the provider prefix is dropped.
 
 Inputs:
 
-* ``results/rq2/calibration.csv`` (T5.4/T7.4): stratum ``all`` → ``\\rqTwoKappa<Judge><Metric><LabelSet>``
-  (κ with its CI); every other stratum (``hard_negative``, ``memerag_not_supported``) →
-  ``\\rqTwoSpecificity...`` and ``\\rqTwoSpecificityLow...`` (Wilson lower bound). There is no
+* ``results/rq2/calibration.csv`` (T5.4/T7.4): stratum ``all`` →
+  ``\rqTwoKappa<Judge><Metric><LabelSet>`` (κ with its CI); every other stratum (``hard_negative``, ``memerag_not_supported``) →
+  ``\rqTwoSpecificity...`` and ``\rqTwoSpecificityLow...`` (Wilson lower bound). There is no
   hard-negative κ macro (X1.1). A row with ``evaluated`` false gives ``n/a``.
-* ``results/rq2/calibration_status.yaml`` → ``\\rqTwoJudgePassed`` = ``yes``/``no``.
+* ``results/rq2/calibration_status.yaml`` → ``\rqTwoJudgePassed`` = ``yes``/``no``.
 * ``results/rq3/summary.csv`` (T7.2/T7.4; **provisional schema**, D1405: columns ``table``
   (``detection``/``false_block``/``false_warn``), ``tier`` (``pr``/``nightly``), ``stratum``,
   ``variant`` (``pruefstand``/``naive``/``no_slices``), ``arm`` (``real``/``replay_noop``/
@@ -105,19 +105,22 @@ def calibration(rows: Iterable[Row]) -> dict[str, str]:
         key = camel(row["judge"], row["metric"], row["label_set"])
         done = row.get("evaluated", "true").strip().lower() == "true"
         if row["stratum"] == "all":
-            kappa = with_ci(row, "kappa", "kappa_ci_low", "kappa_ci_high") if done else NOT_EVALUATED
+            kappa = NOT_EVALUATED
+            if done:
+                kappa = with_ci(row, "kappa", "kappa_ci_low", "kappa_ci_high")
             _put(out, f"rqTwoKappa{key}", kappa)
             continue
         suffix = "" if row["stratum"] == "hard_negative" else camel(row["stratum"])
         spec = fmt(number(row["specificity"], "specificity")) if done else NOT_EVALUATED
-        low = fmt(number(row["specificity_ci_low"], "specificity_ci_low")) if done else NOT_EVALUATED
+        low_raw = row["specificity_ci_low"]
+        low = fmt(number(low_raw, "specificity_ci_low")) if done else NOT_EVALUATED
         _put(out, f"rqTwoSpecificity{key}{suffix}", spec)
         _put(out, f"rqTwoSpecificityLow{key}{suffix}", low)
     return out
 
 
 def calibration_status(status: Mapping[str, object]) -> dict[str, str]:
-    """``\\rqTwoJudgePassed`` = ``yes`` or ``no``.
+    r"""``\rqTwoJudgePassed`` = ``yes`` or ``no``.
 
     Raises:
         MacroError: ``passed`` is not a boolean.
@@ -144,7 +147,7 @@ def _rq3_name(row: Row) -> list[str]:
 
 
 def rq3_summary(rows: Iterable[Row]) -> dict[str, str]:
-    """RQ3 macros: detection per tier × stratum (PR tier also short per stratum), false block/warn per arm.
+    """RQ3 macros: detection per tier and stratum (PR tier also per stratum alone), false block/warn.
 
     Only ``arm == real`` rows give detection macros.
 

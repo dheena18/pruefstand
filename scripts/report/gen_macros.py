@@ -1,4 +1,4 @@
-"""``results/`` → ``docs/report/numbers.tex`` (T9.3 S2, S5; D1405).
+r"""``results/`` → ``docs/report/numbers.tex`` (T9.3 S2, S5; D1405).
 
 Every number in the report is a macro from this file, so ``make report`` rebuilds it and
 ``--check`` fails when a committed ``numbers.tex`` is stale. Inputs and macro names:
@@ -50,7 +50,10 @@ class Source:
     headline: tuple[str, ...]
 
 
-def _csv(build: Callable[[list[dict[str, str]]], dict[str, str]]) -> Callable[[Path], dict[str, str]]:
+Build = Callable[[Path], dict[str, str]]
+
+
+def _csv(build: Callable[[list[dict[str, str]]], dict[str, str]]) -> Build:
     def run(path: Path) -> dict[str, str]:
         with path.open(encoding="utf-8", newline="") as handle:
             return build(list(csv.DictReader(handle)))
