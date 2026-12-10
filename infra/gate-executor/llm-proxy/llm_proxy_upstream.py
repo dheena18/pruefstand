@@ -4,7 +4,9 @@ Two shapes are allowed. ``http://<host>:<port>`` without a bearer (the old tunne
 ``172.17.0.1``), and ``https://<dns-name>`` with a bearer **file**: the controller's
 ``instance-secret.json``, mounted read-only and read again on every request, so a new instance's
 bearer is used without a restart. ``https://`` with an empty host (no tunnel host configured yet),
-a missing file or a malformed bearer mean "gpu offline": 503, never a crash. The bearer travels
+a missing file or a malformed bearer mean "gpu offline": 503, never a crash. A file the proxy's uid
+cannot read is a configuration error (``PRUEFSTAND_UID``/``GID``), not an offline GPU: 502, logged
+once. The bearer travels
 only as ``Authorization: Bearer …``, never in a URL (Caddy also takes ``?token=``, which would end
 up in access logs), never over plain http, never in a log line or a repr. The candidate's own
 ``Authorization`` is never forwarded. An upstream 401/403 means the proxy's credential is wrong:
@@ -41,6 +43,8 @@ DNS_RE = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{
 LOG = logging.getLogger("llm_proxy")
 _BAD = "LLM_PROXY_UPSTREAM must be http://<host>:<port>, or https://<dns-name> with a bearer file"
 _OFFLINE = (503, json.dumps({"error": "gpu offline"}).encode())
+_UNREADABLE = "bearer file unreadable: uid mismatch"
+UNREADABLE_WARNED = threading.Event()  # log the uid mismatch once per process, not per request
 
 
 @dataclass(frozen=True)
@@ -52,10 +56,17 @@ class Upstream:
 
 
 def read_bearer(path: Path) -> str | None:
-    """The bearer at ``path`` (``{"bearer": ...}``); ``None`` if missing or malformed."""
+    """The bearer at ``path`` (``{"bearer": ...}``); ``None`` if missing or malformed.
+
+    Raises:
+        PermissionError: the proxy's uid cannot read the file (``PRUEFSTAND_UID``/``GID`` unset
+            or wrong); a configuration error, not "gpu offline".
+    """
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError) as err:
+        if isinstance(err, PermissionError):
+            raise
         return None
     bearer = raw.get("bearer") if isinstance(raw, dict) else None
     return bearer if isinstance(bearer, str) and BEARER_RE.fullmatch(bearer) else None
@@ -114,13 +125,25 @@ def _error(reason: str) -> tuple[int, bytes]:
     return 502, json.dumps({"error": reason}).encode()
 
 
-def _headers(upstream: Upstream, fwd: Forward) -> dict[str, str] | None:
-    """Request headers with the bearer read now; ``None`` when a bearer file holds none."""
+def _unreadable() -> tuple[int, bytes]:
+    if not UNREADABLE_WARNED.is_set():
+        UNREADABLE_WARNED.set()
+        LOG.error("%s: set PRUEFSTAND_UID/GID to the file owner's ids", _UNREADABLE)
+    return _error(_UNREADABLE)
+
+
+def _headers(upstream: Upstream, fwd: Forward) -> dict[str, str] | tuple[int, bytes]:
+    """Request headers with the bearer read now, or the reply when there is no usable bearer."""
+    if upstream.base is None:
+        return _OFFLINE
     headers = {"Content-Type": "application/json"} if fwd.body is not None else {}
     if upstream.bearer_file is not None:
-        bearer = read_bearer(upstream.bearer_file)
+        try:
+            bearer = read_bearer(upstream.bearer_file)
+        except PermissionError:
+            return _unreadable()
         if bearer is None:
-            return None
+            return _OFFLINE
         headers["Authorization"] = f"Bearer {bearer}"
     return headers
 
@@ -136,13 +159,14 @@ def forward(upstream: Upstream, fwd: Forward, timeout_s: float) -> tuple[int, by
 
     Returns:
         The upstream status and body; 502 when unreachable, redirected or refusing the bearer;
-        503 "gpu offline" without a host or a valid bearer file.
+        503 "gpu offline" without a host or a valid bearer file; 502 "bearer file unreadable:
+        uid mismatch" when the proxy's uid cannot read the file (logged once).
     """
     headers = _headers(upstream, fwd)
-    if upstream.base is None or headers is None:
-        return _OFFLINE
+    if isinstance(headers, tuple):
+        return headers
     req = urllib.request.Request(  # noqa: S310 - scheme fixed to http/https by check_upstream
-        upstream.base + fwd.path, data=fwd.body, method=fwd.method, headers=headers
+        f"{upstream.base}{fwd.path}", data=fwd.body, method=fwd.method, headers=headers
     )
     try:
         with _OPENER.open(req, timeout=timeout_s) as resp:

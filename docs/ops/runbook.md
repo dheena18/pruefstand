@@ -128,7 +128,9 @@ half). Re-run those steps only to rebuild the VM.
    `pruefstand` (T3.1a, T6.2a); ports in `docker.md` §3. Your dev stack uses `PORT_OFFSET=10000`; run
    `make ports-env` once so even a raw `docker compose … up` binds the dev ports, and `make check-ports`
    to confirm no dev container sits on a default port (A12-M4).
-   The executor stack is `infra/gate-executor/compose.executor.yml` (project `pruefstand-exec`, D1089): set
+   The executor stack is `infra/gate-executor/compose.executor.yml` (project `pruefstand-exec`, D1089); start
+   and stop it only through `sudo -u pruefstand infra/gate-executor/host/exec-stack.sh up -d` (or `down`), which
+   passes `pruefstand`'s uid/gid to the `llm-proxy` so it can read the GPU bearer file (D1510). Set
    `QDRANT_API_KEY` (read-write) and `QDRANT_READ_ONLY_API_KEY` (the candidate's, D1098), each `openssl rand -hex 32`,
    and `PRUEFSTAND_HOME` in `runner.env`; fill the
    rerank weights volume once with egress, because `gate-net` has none, [pruefstand]:

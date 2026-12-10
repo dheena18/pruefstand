@@ -1,14 +1,19 @@
-"""Static checks of the llm-proxy service and image (D242, CLAUDE.md §8)."""
+"""Static checks of the llm-proxy service and image (D242, CLAUDE.md §8); exec-stack.sh (D1510)."""
 
+import os
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 HERE = Path(__file__).resolve().parents[1]
 COMPOSE: dict[str, Any] = yaml.safe_load((HERE.parent / "compose.executor.yml").read_text("utf-8"))
 SERVICE: dict[str, Any] = COMPOSE["services"]["llm-proxy"]
 DOCKERFILE = (HERE / "Dockerfile").read_text("utf-8")
+EXEC_STACK = HERE.parent / "host" / "exec-stack.sh"
 
 
 def test_llm_proxy_is_on_gate_net_and_proxy_egress_only_without_ports() -> None:
@@ -66,3 +71,40 @@ def test_image_contains_every_proxy_module() -> None:
     for name in modules:
         assert "COPY --from=builder" in DOCKERFILE
         assert DOCKERFILE.count(name) >= 3, name  # builder COPY, py_compile, runtime COPY
+
+
+def _stub(bin_dir: Path, name: str, body: str) -> None:
+    path = bin_dir / name
+    path.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8")
+    path.chmod(0o755)
+
+
+def _exec_stack(tmp_path: Path, uid: str, *args: str) -> subprocess.CompletedProcess[str]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _stub(bin_dir, "id", f'[ "$1" = -u ] && echo {uid} || echo 4321')
+    _stub(bin_dir, "docker", 'echo "uid=$PRUEFSTAND_UID gid=$PRUEFSTAND_GID argv=$*"')
+    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    bash = shutil.which("bash")
+    assert bash is not None
+    return subprocess.run(  # noqa: S603 - fixed argv: our script with stubbed id/docker
+        [bash, str(EXEC_STACK), *args], env=env, capture_output=True, text=True, timeout=30,
+        check=False,
+    )  # fmt: skip
+
+
+def test_exec_stack_passes_the_callers_ids_on_every_compose_call(tmp_path: Path) -> None:
+    proc = _exec_stack(tmp_path, "1234", "up", "-d")
+    assert proc.returncode == 0, proc.stderr
+    out = proc.stdout.strip()
+    assert out.startswith("uid=1234 gid=4321 argv=compose -p pruefstand-exec -f ")
+    assert out.endswith("compose.executor.yml up -d")
+
+
+@pytest.mark.parametrize(("uid", "args", "code"), [("0", ["up"], 2), ("1234", [], 64)])
+def test_exec_stack_refuses_root_and_bare_calls(
+    tmp_path: Path, uid: str, args: list[str], code: int
+) -> None:
+    proc = _exec_stack(tmp_path, uid, *args)
+    assert proc.returncode == code
+    assert "uid=" not in proc.stdout

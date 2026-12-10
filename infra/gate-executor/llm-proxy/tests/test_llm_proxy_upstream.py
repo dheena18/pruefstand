@@ -268,3 +268,28 @@ def test_compose_mounts_the_secret_dir_read_only_and_needs_no_gpu_to_start() -> 
     assert vol["bind"] == {"create_host_path": False}
     dockerfile = (ROOT / "infra/gate-executor/llm-proxy/Dockerfile").read_text("utf-8")
     assert "llm_proxy_upstream.py" in dockerfile
+
+
+def test_an_unreadable_bearer_file_is_a_502_logged_once(
+    port: int,
+    seen: Seen,
+    secret: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # the proxy runs under another uid than the file's owner: not "gpu offline" but a config error
+    real = Path.read_text
+
+    def deny(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == secret:
+            raise PermissionError(13, "Permission denied")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", deny)
+    monkeypatch.setattr(upstream, "UNREADABLE_WARNED", threading.Event())
+    expected = (502, {"error": "bearer file unreadable: uid mismatch"})
+    with caplog.at_level(logging.ERROR, logger="llm_proxy"):
+        assert _post(port, "/api/chat", _chat()) == expected
+        assert _post(port, "/api/chat", _chat()) == expected
+    assert sum("uid mismatch" in r.getMessage() for r in caplog.records) == 1
+    assert seen.headers == []
