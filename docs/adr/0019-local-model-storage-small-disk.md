@@ -1,6 +1,6 @@
 # 0019 — Models on the cluster's own disk, one judge, no local 70B datagen, data root on the VM disk
 
-- Status: Accepted
+- Status: Accepted; items 1, 2, 5 and 7 superseded by [ADR-0022](0022-on-demand-vast-gpus.md) (2026-12-10)
 - Date: 2026-10-31
 - Tasks: T0.6, T0.7, T2.6, T3.1a, T3.1b, T4.2, T4.5, T4.7a, T4.7b, T5.1, T5.2a, T5.3, T5.4, T6.1, T6.2a, T6.2b,
   T7.1a, T7.3, T9.3

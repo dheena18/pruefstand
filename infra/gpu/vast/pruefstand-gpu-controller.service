@@ -1,0 +1,28 @@
+# On-demand Vast GPU controller (ADR-0022, D1511, D1512): system unit as user pruefstand. It serves the loopback
+# forwarder on 127.0.0.1:11434, so it conflicts with the old cluster tunnel (owner step: stop and disable
+# pruefstand-tunnel.service first). Code comes from the trusted clone of the public main (PRUEFSTAND_MAIN_DIR,
+# here /home/pruefstand/pruefstand-main; adjust both paths if the owner chose another one) with its uv venv.
+# runner.env (D1509) is read by systemd's EnvironmentFile= rules, never by bash `source`.
+# SIGTERM stops the loop and destroys a running instance (it is paid); the stop timeout covers the log copy
+# and a destroy that the Vast API confirms.
+[Unit]
+Description=Pruefstand on-demand GPU controller (Vast)
+Wants=network-online.target
+After=network-online.target
+Conflicts=pruefstand-tunnel.service
+
+[Service]
+User=pruefstand
+Group=pruefstand
+WorkingDirectory=/home/pruefstand/pruefstand-main
+EnvironmentFile=/home/pruefstand/runner.env
+Environment=PYTHONPATH=/home/pruefstand/pruefstand-main/infra/gpu
+ExecStart=/home/pruefstand/pruefstand-main/.venv/bin/python -m vast.controller_cli serve
+Restart=on-failure
+RestartSec=30
+KillSignal=SIGTERM
+TimeoutStopSec=10min
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
