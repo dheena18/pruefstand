@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12, <3.14"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -1969,6 +1969,7 @@ requires-dist = [
 name = "pruefstand-workspace"
 version = "0.0.1"
 source = { virtual = "." }
+default-groups = ["dev", "docs"]
 
 [package.dev-dependencies]
 dev = [
