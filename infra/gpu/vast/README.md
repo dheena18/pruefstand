@@ -7,14 +7,36 @@ Owner path (`scripts/merge_paths.py`). Decisions: D1502–D1505, D1508.
 | `loader.sh` | the template's on-start field, pasted verbatim | checks `LOADER_COMMIT` / `LOADER_SHA256`, downloads `onstart.sh` at that commit to `/opt/pruefstand/`, verifies it, starts it in the background, then `exec`s the image's own startup `/opt/instance-tools/bin/entrypoint.sh` (last line) |
 | `onstart.sh` | on the instance, background | self-destroy watchdog: no authenticated Ollama request for 20 min → `DELETE /api/v0/instances/$CONTAINER_ID/` with `CONTAINER_API_KEY` |
 
-Template env values (owner, after this PR merges; the lead sends the exact line):
+## Template `pruefstand-gpu` (private; owner creates it after this PR merges)
+
+| Field | Value | Why |
+| --- | --- | --- |
+| Image | `vastai/ollama:0.40.21`, index digest `sha256:3f1ea5ec707665f12938ddf6fb6c4d7cb4fb1f0679fc2c00f6afc1e59233a3a7` (`@sha256:` if the field accepts it) | pinned image |
+| Launch mode | Jupyter | the on-start field runs only in Jupyter/SSH mode |
+| On-start | `loader.sh`, verbatim | D1505 c, D1508 |
+| Ports | `-p 8080:8080 -p 21434:21434`; **not** 1111, 7860 or 11434 | 21434 = Caddy with the bearer (D1502); 1111 unmapped so nobody outside reaches the portal page that opens quick tunnels (D1508); 11434 never |
+| `PORTAL_CONFIG` | `localhost:1111:11111:/:Instance Portal\|localhost:21434:11434:/:Ollama API\|localhost:8080:18080:/:Jupyter\|localhost:8080:8080:/terminals/1:Jupyter Terminal` | keeps "Instance Portal": the tunnel manager (named tunnel) stops without it |
+| Env | `OLLAMA_MODEL=` (empty), `OLLAMA_MAX_LOADED_MODELS=3`, `OLLAMA_NUM_PARALLEL=4`, `OLLAMA_KEEP_ALIVE=-1`, `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, `LOADER_COMMIT`, `LOADER_SHA256` | 3 resident models: generator + judge + `bge-m3` (D1504, VRAM numbers there); 4 slots: the judge grades 4 calls in parallel (A40 plan, D1503 in-flight limits) and Ollama's default would be 1; `OLLAMA_HOST` stays unset (the image binds 127.0.0.1) |
+| Tokens | none in the template; `WEB_PASSWORD` and `CF_TUNNEL_TOKEN` are **account** variables | a private template is usable by anyone with its URL (D1502) |
+| Disk / visibility | 100 GB / private | three generators + judge + `bge-m3` ≈ 77 GB |
+
+Template env values `LOADER_COMMIT` / `LOADER_SHA256` (the lead sends the exact line after the merge):
 
 ```bash
 LOADER_COMMIT=<the merge commit of this PR, 40 hex>
 LOADER_SHA256=$(git show "$LOADER_COMMIT:infra/gpu/vast/onstart.sh" | sha256sum | cut -c1-64)
 ```
 
-First-instance proof 1 (D1505 c): Caddy, Ollama and `cloudflared` all run
-(`supervisorctl status`), and `/var/log/pruefstand-onstart.log` shows `watchdog: started`.
+## First-instance proofs (instance side; the VM-side script is A5)
+
+1. Caddy, Ollama and the named-tunnel `cloudflared` all run (`supervisorctl status`), and
+   `/var/log/pruefstand-onstart.log` shows `watchdog: started` (D1505 c).
+2. No quick tunnel: `curl -s 127.0.0.1:11112/get-all-quick-tunnels` is `[]`; every `cloudflared`
+   process in `ps -eo args` is the named tunnel (`tunnel run`), none has `--url`; the tunnel
+   manager log has no `trycloudflare` line.
+3. Auth, through the tunnel **and** on the host's public 21434: no credential, a wrong Bearer, a
+   wrong `?token=`, a wrong `<label>_auth_token` cookie and basic auth `vastai:<wrong>` are all
+   rejected; `Bearer <WEB_PASSWORD>` is accepted; port 11434 is closed from outside (D1502, D1508).
+4. Watchdog: with the VM heartbeat paused, the instance destroys itself after 20 min.
 Copy only `/var/log/ollama.log` and Prüfstand outputs off an instance: Caddy prints the password
 in its own startup log (D1508).

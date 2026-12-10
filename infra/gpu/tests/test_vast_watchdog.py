@@ -4,12 +4,18 @@ The VM sends an authenticated ``GET /api/version`` every minute; job requests co
 requests that reach Ollama (behind Caddy's bearer check) appear in its log, from ``127.0.0.1``.
 With no such request for the idle limit (20 min in production, seconds here) the instance
 destroys itself through the Vast API with its own ``CONTAINER_API_KEY``, which never appears in
-a process argument list. Stubs only: no network.
+a process argument list. Every tick it also stops any Cloudflare quick tunnel (an unmonitored
+public route the image's portal can open) through the image's local tunnel-manager API, without
+logging the tunnel's public URL. Stubs and a local fake API only: no network.
 """
 
+import json
 import subprocess
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 
 from gpu_testkit import GPU_DIR
 from vm_testkit import Stubs, bash
@@ -31,7 +37,9 @@ def _fake_curl(stubs: Stubs, code: str) -> None:
     (stubs.bin / "curl").chmod(0o755)
 
 
-def _start(tmp_path: Path, stubs: Stubs, cid: str = "4242", idle: int = 2) -> subprocess.Popen[str]:
+def _start(
+    tmp_path: Path, stubs: Stubs, cid: str = "4242", idle: int = 2, manager: str = ""
+) -> subprocess.Popen[str]:
     log = tmp_path / "ollama.log"
     log.touch()
     env = {
@@ -43,6 +51,7 @@ def _start(tmp_path: Path, stubs: Stubs, cid: str = "4242", idle: int = 2) -> su
         "PRUEFSTAND_OLLAMA_LOG": str(log),
         "PRUEFSTAND_WATCHDOG_DIR": str(tmp_path / "state"),
         "PRUEFSTAND_VAST_API": "https://vast.invalid/api/v0",
+        "PRUEFSTAND_TUNNEL_MANAGER": manager or "http://127.0.0.1:9",  # closed port: no manager
     }
     return subprocess.Popen(  # noqa: S603 - fixed argv, restricted PATH
         [bash(), str(ONSTART)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
@@ -125,3 +134,46 @@ def test_without_a_numeric_container_id_it_stops_without_calling_the_api(
     assert proc.returncode == 2
     assert "CONTAINER_ID" in out
     assert not stubs.calls("curl")
+
+
+class _TunnelManager(BaseHTTPRequestHandler):
+    """Fake tunnel manager (127.0.0.1 API of the image): one quick tunnel until it is stopped."""
+
+    tunnels: ClassVar[list[dict[str, str]]] = []
+    stopped: ClassVar[list[str]] = []
+
+    def do_GET(self) -> None:
+        body = json.dumps(self.tunnels if self.path == "/get-all-quick-tunnels" else {}).encode()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:
+        target = self.path.removeprefix("/stop-quick-tunnel/")
+        type(self).stopped.append(target)
+        type(self).tunnels = [t for t in self.tunnels if t["targetUrl"] != target]
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - stdlib signature
+        return
+
+
+def test_a_quick_tunnel_is_stopped_on_the_next_tick_without_logging_its_url(
+    tmp_path: Path, stubs: Stubs
+) -> None:
+    _fake_curl(stubs, "200")
+    public = "https://abc-def.trycloudflare.com"
+    _TunnelManager.tunnels = [{"targetUrl": "http://localhost:21434", "tunnelUrl": public}]
+    _TunnelManager.stopped = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _TunnelManager)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        proc = _start(tmp_path, stubs, idle=2, manager=f"http://127.0.0.1:{server.server_port}")
+        out = _finish(proc)
+    finally:
+        server.shutdown()
+    assert _TunnelManager.stopped == ["http://localhost:21434"]
+    assert "quick tunnel stopped" in out
+    assert public not in out
