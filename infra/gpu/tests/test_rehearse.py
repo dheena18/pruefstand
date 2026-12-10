@@ -54,6 +54,8 @@ def test_there_is_a_rehearsal_for_blocks_1_and_2() -> None:
         ([{"name": "a", "run": ["true"], "shell": "x"}], "unknown keys"),
         ([{"name": "a", "run": "true"}], "list of strings"),
         ([{"name": "a", "run": ["true"], "timeout_min": 0}], "timeout_min"),
+        ([{"name": "a", "run": ["true"], "env": {"OLLAMA_GPU0_URL": "http://x"}}], "must not set"),
+        ([{"name": "a", "run": ["true"], "env": {"OLLAMA_GPU1_URL": "{url}"}}], "must not set"),
     ],
 )
 def test_a_bad_block_is_refused(

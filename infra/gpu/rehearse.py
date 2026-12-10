@@ -31,6 +31,8 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+# The runner sets these to the checked loopback stand-in; a step must not point them elsewhere.
+RESERVED_ENV = re.compile(r"OLLAMA_GPU\w*_URL")
 STEP_KEYS = frozenset({"name", "run", "needs", "env", "produces", "timeout_min"})
 LOOPBACK = frozenset({"127.0.0.1", "localhost"})
 
@@ -100,6 +102,9 @@ def _step(raw: dict[str, object]) -> Step:
         msg = f"{name}: env must be a mapping"
         raise BlockError(msg)
     pairs = tuple((str(k), str(v)) for k, v in env.items())
+    if reserved := sorted(k for k, _ in pairs if RESERVED_ENV.fullmatch(k)):
+        msg = f"{name}: env must not set {', '.join(reserved)} (the runner sets the stand-in URL)"
+        raise BlockError(msg)
     produces = _strings(raw.get("produces", []), f"{name}: produces")
     return Step(name, run, needs, pairs, produces, float(timeout))
 
