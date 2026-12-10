@@ -11,6 +11,7 @@ wait for ``/v1/health``, run ``pruefstand run --tier pr --judged-subset`` (the `
 shape) with the run's cache directory and env, stop the server. A finished run is skipped on a
 rerun (resume). A run aborted with ``infra_error`` (Y5.2) is moved to ``discarded/`` and repeated
 once; it never enters a sigma_d. A blocked run (pending mutation) is reported, never run.
+It refuses to start unless the GPU controller state is ``READY`` or ``RUNNING`` (``gpu_ready``).
 Writes ``<out>/cut.json`` (one row per run) and ``<out>/timings.csv``.
 """
 
@@ -22,6 +23,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -31,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "benchmarks"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from noise.cut import CutRun, build_cut
+from noise.gpu_ready import gpu_ready, state_file
 from noise.noop import REPO
 from noise.outputs import timing_row, write_rows
 from noise.shell import LocalShell
@@ -227,6 +230,9 @@ def _refusal(env: Mapping[str, str]) -> str | None:
         return (
             "run it under the GPU lock: pruefstand-lock uv run python experiments/noise/execute.py"
         )
+    offline = gpu_ready(state_file(env), datetime.now(UTC))
+    if offline is not None:  # the controller cannot create the instance while we hold the lock
+        return f"{offline}: queue the block, wait for READY, then start this command"
     return None
 
 

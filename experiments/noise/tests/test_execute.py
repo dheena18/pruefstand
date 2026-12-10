@@ -7,6 +7,7 @@ orchestrator's injected runner).
 
 import json
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -198,6 +199,10 @@ def test_the_cli_writes_one_row_per_run_and_timings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PRUEFSTAND_LOCK_HELD", "1")
+    state = tmp_path / "controller.json"
+    now = datetime.now(UTC).isoformat()
+    state.write_text(json.dumps({"state": "READY", "updated_at": now}), encoding="utf-8")
+    monkeypatch.setenv("PRUEFSTAND_GPU_STATE", str(state))
     shell = RecordingShell([COMPLETE] * 7)
     assert main(["--collection", "c", "--out", str(tmp_path)], shell=shell) == 0
     rows = json.loads((tmp_path / "cut.json").read_text(encoding="utf-8"))
