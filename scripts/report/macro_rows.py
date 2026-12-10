@@ -8,8 +8,8 @@ Inputs:
 
 * ``results/rq2/calibration.csv`` (T5.4/T7.4): stratum ``all`` →
   ``\rqTwoKappa<Judge><Metric><LabelSet>`` (κ with its CI); every other stratum
-  (``hard_negative``, ``memerag_not_supported``) → ``\rqTwoSpecificity...`` and ``\rqTwoSpecificityLow...`` (Wilson lower bound). There is no
-  hard-negative κ macro (X1.1). A row with ``evaluated`` false gives ``n/a``.
+  (``hard_negative``, ``memerag_not_supported``) → ``\rqTwoSpecificity...`` and
+  ``\rqTwoSpecificityLow...`` (Wilson lower bound). There is no hard-negative κ macro (X1.1). A row with ``evaluated`` false gives ``n/a``.
 * ``results/rq2/calibration_status.yaml`` → ``\rqTwoJudgePassed`` = ``yes``/``no``.
 * ``results/rq3/summary.csv`` (T7.2/T7.4; **provisional schema**, D1405: columns ``table``
   (``detection``/``false_block``/``false_warn``), ``tier`` (``pr``/``nightly``), ``stratum``,
