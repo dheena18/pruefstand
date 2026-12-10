@@ -110,7 +110,7 @@ def test_quickstart_config_points_at_the_bundled_dataset() -> None:
 
 
 def test_quickstart_backing_images_equal_the_root_compose_pins() -> None:
-    """The quickstart compose repeats the root pins of qdrant, llama.cpp and TEI; they must not drift."""
+    """The quickstart repeats the root pins of qdrant, llama.cpp and TEI; they must not drift."""
     image = re.compile(r"^\s*image:\s*(\S+)", re.MULTILINE)
     quick = REPO / "packages/pruefstand/src/pruefstand/examples/quickstart/docker-compose.yml"
     root = set(image.findall((REPO / "docker-compose.yml").read_text(encoding="utf-8")))
