@@ -65,3 +65,4 @@ docs/decisions-log.md
 apps/dashboard/playwright-report/
 apps/dashboard/test-results/
 apps/dashboard/test-results-try/
+apps/dashboard/test-results-deployed/
