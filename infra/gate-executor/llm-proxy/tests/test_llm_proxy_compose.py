@@ -24,8 +24,10 @@ def test_networks_gate_net_internal_and_proxy_egress_external() -> None:
     assert nets["proxy-egress"]["external"] is True
 
 
-def test_upstream_is_the_tunnel_on_the_bridge_gateway_only() -> None:
-    assert SERVICE["environment"]["LLM_PROXY_UPSTREAM"] == "http://172.17.0.1:11434"
+def test_upstream_is_the_vast_tunnel_in_compose_and_the_old_tunnel_only_as_image_default() -> None:
+    env = SERVICE["environment"]
+    assert env["LLM_PROXY_UPSTREAM"] == "https://${PRUEFSTAND_GPU_TUNNEL_HOST:?runner.env, D1507}"
+    assert env["LLM_PROXY_UPSTREAM_BEARER"] == "${PRUEFSTAND_GPU_BEARER_TOKEN:?runner.env, D1507}"
     assert "LLM_PROXY_UPSTREAM=http://172.17.0.1:11434" in DOCKERFILE
 
 
@@ -58,7 +60,7 @@ def test_dockerfile_pinned_non_root_with_healthcheck() -> None:
 
 def test_image_contains_every_proxy_module() -> None:
     modules = sorted(p.name for p in HERE.glob("llm_proxy*.py"))
-    assert len(modules) == 4
+    assert len(modules) == 5  # + llm_proxy_upstream (D1510)
     for name in modules:
         assert "COPY --from=builder" in DOCKERFILE
         assert DOCKERFILE.count(name) >= 3, name  # builder COPY, py_compile, runtime COPY
