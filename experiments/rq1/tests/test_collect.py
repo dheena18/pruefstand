@@ -20,7 +20,7 @@ from pruefstand.core.models.testcase import TestCase
 from pruefstand.store.artifacts import ArtifactStore
 
 SPAN = "Die Kündigungsfrist beträgt vier Wochen."
-HIT = "(1) Die Kündi-\ngungsfrist beträgt vier Wochen zum Monatsende."
+HIT = "(1) Die Kündi-\ngungsfrist beträgt vier Wochen. Sie endet zum Monatsende."
 MISS = "(2) Die Probezeit beträgt höchstens sechs Monate."
 HASHES = ("0123456789abcdef", "fedcba9876543210")
 
@@ -29,7 +29,11 @@ def record(case: TestCase, text: str | None, mode: str = "retrieve") -> CaseReco
     chunks = (
         None
         if text is None
-        else (RetrievedChunk(chunk_id="d#0", doc_id="d", text=text, score=0.9, rank=1),)
+        else (
+            RetrievedChunk.model_validate(
+                {"chunk_id": "d#0", "doc_id": "d", "text": text, "score": 0.9, "rank": 1}
+            ),
+        )
     )
     return CaseRecord(
         case_id=case.id,
@@ -95,8 +99,8 @@ def test_a_case_without_span_is_not_applicable() -> None:
 def test_collect_takes_complete_runs_only_and_names_the_missing_cells(tmp_path: Path) -> None:
     grid(tmp_path, "dense", "hybrid")
     write_cell(tmp_path, HASHES[0], grid_run("ok", typo_hits=True, clusters=2))
-    write_cell(tmp_path, HASHES[1], make_run("bad", [make_case(0, cluster=0)],
-                                             {"context_recall": [0.8]}, complete=False))  # fmt: skip
+    bad = make_run("bad", [make_case(0, cluster=0)], {"context_recall": [0.8]}, complete=False)
+    write_cell(tmp_path, HASHES[1], bad)
     frame, missing = collect(tmp_path)
     assert missing == ["hybrid"]
     assert set(frame["config"].to_list()) == {"dense"}
