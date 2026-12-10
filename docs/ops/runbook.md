@@ -155,7 +155,7 @@ data root while its instance exists (D1513).
 2. Vast **account** env var `CF_TUNNEL_TOKEN` only, the token of the dedicated tunnel (step 3). Never put it in the
    template: a private template is usable by anyone with its URL. Delete any account-level `WEB_PASSWORD`. The
    controller generates a fresh one for every instance, passes it as instance env and keeps it only in
-   `$PRUEFSTAND_DATA_ROOT/gpu/instance-secret.json` until the destroy (D1513).
+   `$PRUEFSTAND_DATA_ROOT/gpu/secret/instance-secret.json` until the destroy (D1513).
 3. Cloudflare:
    - a **dedicated** tunnel used only for the Vast GPU instances, with a public hostname whose service is
      `http://localhost:21434`, no Access;
