@@ -3,7 +3,8 @@
 Calls: ``GET /users/current/`` (credit), ``POST /bundles/`` (offer search), ``PUT /asks/<offer>/``
 (create from the private template), ``GET /instances/<id>/`` (status, endpoints, mapped ports),
 ``DELETE /instances/<id>/`` (destroy, never stop). The key (``VAST_API_KEY``, runner.env) is sent
-only as a bearer header by :func:`http_json.https_transport`. Errors name the call and the HTTP status, never a body.
+only as a bearer header by :func:`http_json.https_transport`. Errors name the call and the HTTP
+status, never a body.
 """
 
 import re
