@@ -1,8 +1,9 @@
 # Pinned CPU models served on the VM in the compose profile `gpu` (not the tier-1 `live` profile; that is
-# infra/models/live-models.yaml, whose directory CI feeds to scripts/models/fetch.py, so this file lives here). TEI downloads the pinned revision on first start into its named volume; the hashes below are
-# the files TEI CPU actually serves (the ONNX export, D1328), checked against the Hugging Face API at this revision
-# on 2026-12-10 and against the files in the volume; `make e5-check` re-checks the running container. Weights are
-# never committed.
+# infra/models/live-models.yaml, whose directory CI feeds to scripts/models/fetch.py, so this file lives here).
+# TEI downloads the pinned revision on first start into its named volume; the hashes below are the files TEI CPU
+# actually serves (the ONNX export, D1328), checked against the Hugging Face API at this revision on 2026-12-10
+# and against the files in the volume; `make e5-check` re-checks the running container. Weights are never
+# committed.
 embeddings:
   # Second RQ1 embedder and the M03 tier-2 embedder (D1263), compose service embed-e5-cpu.
   - id: multilingual-e5-large-instruct

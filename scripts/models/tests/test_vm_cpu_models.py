@@ -55,8 +55,14 @@ def test_the_instruct_prefixes_follow_the_model_card() -> None:
     assert emb["dim"] == 1024
 
 
-def test_the_manifest_is_outside_the_dir_ci_feeds_to_fetch() -> None:
+def test_every_manifest_ci_feeds_to_fetch_has_a_models_key() -> None:
     # ci.yml loops over infra/models/*.yaml into scripts/models/fetch.py, which needs a `models` key
+    manifests = sorted((ROOT / "infra" / "models").glob("*.yaml"))
+    assert manifests
+    for path in manifests:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert isinstance(data, dict), path.name
+        assert "models" in data, path.name
     assert not (ROOT / "infra" / "models" / "vm-cpu-models.yaml").exists()
 
 
