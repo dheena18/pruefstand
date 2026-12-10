@@ -1,14 +1,13 @@
 """The GPU controller's state machine (ADR-0022 item 5, D1511, D1512, D1514).
 
-``tick()`` advances one step; ``controller_cli`` runs it every minute and keeps ``controller.json``
-fresh from a thread. IDLE takes a block request and creates an instance only when the budget floor
-holds; CREATING/BOOTING wait for ``running`` within the boot timeout; PULLING runs the ready check
-and the rogue-connector check; READY/RUNNING heartbeat, re-check connectors every 10 min, follow
-the job-failure ladder, run the mid-block budget guard (:mod:`vast.block_guard`), and tear down
-after ``idle_min`` without a job or a forwarded call. Every create goes through
-:func:`vast.instance_secret.create_instance` (per-instance ``WEB_PASSWORD``, D1514). A failed
-instance is destroyed and blacklisted and the block is retried on another host; two failed
-recreates in a row, a judge digest STOP or a connector mismatch end in BREAKER with an alert.
+``tick()`` advances one step every minute (``controller_loop``). IDLE takes a block request and
+creates an instance (per-instance ``WEB_PASSWORD`` via :func:`vast.instance_secret.create_instance`)
+when the budget floor holds; CREATING/BOOTING wait for ``running``; PULLING runs the ready and
+rogue-connector checks; READY/RUNNING heartbeat, re-check connectors every 10 min, follow the
+job-failure ladder and the block guard (:mod:`vast.block_guard`) and tear down after ``idle_min``.
+A failed instance is destroyed, blacklisted and recreated for the same block; two failed recreates,
+a digest STOP or a connector mismatch end in BREAKER. An instance is forgotten only once the API
+confirms it is gone; otherwise BREAKER retries the destroy every tick and creates nothing.
 """
 
 from vast.alerts import sanitize
@@ -21,7 +20,7 @@ from vast.controller_state import State
 from vast.health import Action, Ladder
 from vast.instance_secret import create_instance, delete_secret, read_bearer
 from vast.offers import offer_query, rank_offers
-from vast.ready import DigestMismatchError, ReadyError
+from vast.ready import DigestMismatchError, ReadyError, StoppingError
 from vast.vast_api import VastApiError
 
 BOOT_TIMEOUT_S = 15 * 60
@@ -61,6 +60,7 @@ class Controller:
             State.READY: self._serving,
             State.RUNNING: self._serving,
             State.DRAINING: self._held,
+            State.BREAKER: self._retry_destroy,
         }.get(self.state)
         if step is not None:
             step(now)
@@ -80,6 +80,7 @@ class Controller:
         if block_id not in runnable:
             self.d.alert(f"block {block_id} not runnable (not approved, done or unknown)")
             return
+        self.guard_budget.start(now)  # a new block only; a mid-block recreate keeps the clock
         self._create(block_id, now)
 
     def _create(self, block_id: int, now: float) -> None:
@@ -106,7 +107,6 @@ class Controller:
             return
         self.inst = Instance(instance_id, best.machine_id, block_id)
         self.f.save_instance(self.inst)
-        self.guard_budget.start(now)
         self._go(State.CREATING, now)
 
     def _booting(self, now: float) -> None:
@@ -124,6 +124,8 @@ class Controller:
         assert self.bearer is not None  # noqa: S101
         try:
             self.d.ready(self.bearer)
+        except StoppingError:  # the service stops: shutdown() destroys; not a host failure
+            return
         except DigestMismatchError as err:
             self._breaker(str(err), now)
             return
@@ -197,9 +199,8 @@ class Controller:
         assert self.inst is not None  # noqa: S101
         block = self.inst.block
         self.d.alert(sanitize(f"STOP block {block}: {reason}; destroying, block NOT done"))
-        self._teardown(now)
-        self.inst = None
-        self._go(State.IDLE, now)
+        if self._destroy(now):
+            self._go(State.IDLE, now)
 
     def _health(self, now: float) -> bool:
         assert self.inst is not None  # noqa: S101
@@ -219,36 +220,46 @@ class Controller:
                 return False
         return True
 
-    def _teardown(self, now: float) -> bool:
+    def _destroy(self, now: float) -> bool:
+        """Destroy; forget instance and secret only once gone, else BREAKER (retried per tick)."""
         assert self.inst is not None  # noqa: S101
+        retrying = self.state is State.BREAKER
         self._go(State.DESTROYING, now)
         self.d.set_bearer(None)
         gone = self.d.teardown(self.inst.instance_id, self.d.api.endpoints(self.inst.instance_id))
-        if gone:  # the bearer is dropped only once the API confirms the instance is gone
-            delete_secret(self.f.secret)
-        else:
-            self.d.alert("destroy NOT confirmed by the Vast API: check the console now")
+        if not gone:
+            if not retrying:
+                self.d.alert(
+                    f"BREAKER: destroy of block {self.inst.block} NOT confirmed by the Vast API;"
+                    " retried every tick, nothing is created: check the console now"
+                )
+            self._go(State.BREAKER, now)
+            return False
+        delete_secret(self.f.secret)  # the bearer goes only with the confirmed instance
         self.f.clear_instance()
-        self.bearer = None
-        return gone
+        self.inst, self.bearer = None, None
+        return True
+
+    def _retry_destroy(self, now: float) -> None:
+        if self.inst is not None and self._destroy(now):
+            self.d.alert("destroy confirmed; BREAKER stays until the owner resets the controller")
+            self._go(State.BREAKER, now)
 
     def _finish(self, now: float) -> None:
         assert self.inst is not None  # noqa: S101
         block = self.inst.block
-        self._go(State.DRAINING, now)
-        self._teardown(now)
         self.f.mark_done(block)
-        self.inst = None
-        self._go(State.IDLE, now)
-        self.d.alert(f"block {block} done; instance destroyed")
+        if self._destroy(now):
+            self._go(State.IDLE, now)
+            self.d.alert(f"block {block} done; instance destroyed")
 
     def _fail(self, reason: str, now: float) -> None:
         assert self.inst is not None  # noqa: S101
         block, machine = self.inst.block, self.inst.machine_id
         self.d.alert(sanitize(f"block {block}: {reason}; destroying and blacklisting the host"))
-        self._teardown(now)
         self.f.add_blacklist(machine)
-        self.inst = None
+        if not self._destroy(now):
+            return  # BREAKER: never a second paid instance next to an unconfirmed one
         if self.ladder.on_recreate_failed() is Action.BREAKER:
             self._go(State.BREAKER, now)
             self.d.alert(
@@ -265,12 +276,15 @@ class Controller:
         """Service stop: destroy a running instance (it is paid) and end IDLE."""
         if self.inst is not None:
             self.d.alert(f"controller stopping: destroying the instance of block {self.inst.block}")
-            self._teardown(now)
-            self.inst = None
-        self._go(State.IDLE, now)
+            self._destroy(now)  # unconfirmed: instance.json stays for resume() to retry
+        if self.inst is None:
+            self._go(State.IDLE, now)
 
     def resume(self, now: float) -> None:
-        """At start: an instance recorded by an earlier run is destroyed (its state is unknown)."""
+        """At start: an instance recorded by an earlier run is destroyed (its state is unknown).
+
+        If the destroy is not confirmed the controller starts in BREAKER and retries every tick.
+        """
         recorded = self.f.load_instance()
         if recorded is not None:
             self.inst = recorded
@@ -281,6 +295,5 @@ class Controller:
         assert self.inst is not None  # noqa: S101
         self.d.alert(sanitize(f"STOP: {reason}"))
         self.f.add_blacklist(self.inst.machine_id)
-        self._teardown(now)
-        self.inst = None
+        self._destroy(now)
         self._go(State.BREAKER, now)

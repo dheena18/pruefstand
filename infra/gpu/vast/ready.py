@@ -8,6 +8,7 @@ report before anything judged runs); the models are preloaded generator -> judge
 exactly the catalogue options (D1504); ``/api/ps`` shows all three fully in VRAM.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,6 +18,14 @@ from vast.http_json import Transport
 
 class ReadyError(RuntimeError):
     """The instance is not ready; the ladder decides what happens next."""
+
+
+class StoppingError(ReadyError):
+    """The service is stopping: abort between attempts; never a host failure (no blacklist)."""
+
+
+def _never() -> bool:
+    return False
 
 
 class DigestMismatchError(ReadyError):
@@ -80,12 +89,21 @@ def _listed(authed: Transport) -> dict[str, str]:
     return out
 
 
-def pull_all(authed: Transport, serve: ServeSet, *, attempts: int) -> None:
-    """Pull every tag not yet listed, retrying each up to ``attempts`` calls."""
+def pull_all(
+    authed: Transport, serve: ServeSet, *, attempts: int, stopping: Callable[[], bool] = _never
+) -> None:
+    """Pull every tag not yet listed, retrying each up to ``attempts`` calls.
+
+    ``stopping`` is asked before every call; once it answers true, :class:`StoppingError` is
+    raised so a service stop does not wait for up to ``attempts`` tunnel timeouts.
+    """
     for _, tag in serve.ordered():
         for _ in range(attempts):
             if cat.normalise(tag) in _listed(authed):
                 break
+            if stopping():
+                msg = "stopping"
+                raise StoppingError(msg)
             authed("POST", "/api/pull", {"model": tag, "stream": False})
         else:
             if cat.normalise(tag) not in _listed(authed):

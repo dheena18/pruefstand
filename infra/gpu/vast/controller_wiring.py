@@ -20,7 +20,14 @@ from vast.forwarder import Activity, Sender, https_sender
 from vast.gpu_lock import lock_is_free, lock_path
 from vast.gpu_mem import parse_nvidia_smi, write_gpu_mem
 from vast.http_json import https_transport
-from vast.ready import check_auth, check_digests, check_placement, preload, pull_all
+from vast.ready import (
+    StoppingError,
+    check_auth,
+    check_digests,
+    check_placement,
+    preload,
+    pull_all,
+)
 from vast.remote import Remote, RemoteCommand, SshTarget, subprocess_runner
 from vast.teardown import copy_log, destroy_and_confirm
 from vast.vast_api import Endpoints, VastApi
@@ -68,9 +75,13 @@ def _stamp() -> str:
 class Wiring:
     """Builds the side-effect callables for one controller process."""
 
-    def __init__(self, cfg: Config, api: VastApi, switch: BearerSwitch, activity: Activity) -> None:
-        """Bind the config, the Vast client, the forwarder switch and its activity clock."""
+    def __init__(
+        self, cfg: Config, api: VastApi, switch: BearerSwitch, activity: Activity,
+        *, stop: threading.Event | None = None,
+    ) -> None:  # fmt: skip
+        """Bind the config, the Vast client, the forwarder switch, its clock and the stop event."""
         self.cfg, self.api, self.switch, self.activity = cfg, api, switch, activity
+        self.stop = stop or threading.Event()
         self.key = cfg.gpu_dir / "ssh" / "id_ed25519"
         transport = https_transport(GITHUB_API, cfg.alert_token) if cfg.alert_token else None
         self.alerts = AlertSink(
@@ -84,10 +95,16 @@ class Wiring:
         return Remote(target, runner=subprocess_runner, key=self.key, known_hosts=known)
 
     def ready(self, bearer: str) -> None:
-        """Auth, pulls, digests, preload, placement (raises ReadyError / DigestMismatchError)."""
+        """Auth, pulls, digests, preload, placement (raises ReadyError / DigestMismatchError).
+
+        A set stop event raises :class:`StoppingError` before the first call and between pulls.
+        """
+        if self.stop.is_set():
+            msg = "stopping"
+            raise StoppingError(msg)
         authed = https_transport(self.cfg.tunnel_base, bearer)
         check_auth(authed, https_transport(self.cfg.tunnel_base, None))
-        pull_all(authed, self.cfg.serve, attempts=PULL_ATTEMPTS)
+        pull_all(authed, self.cfg.serve, attempts=PULL_ATTEMPTS, stopping=self.stop.is_set)
         check_digests(authed, self.cfg.serve)
         preload(authed, self.cfg.serve)
         check_placement(authed, self.cfg.serve)

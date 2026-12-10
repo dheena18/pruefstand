@@ -1,10 +1,13 @@
 """The controller's real wiring, offline parts (D1512): forwarder switch, SSH key, deps."""
 
+import threading
 from pathlib import Path
 
+import pytest
 from vast.controller_config import config_from_env
 from vast.controller_wiring import BearerSwitch, Wiring, ensure_ssh_key
 from vast.forwarder import Activity
+from vast.ready import StoppingError
 from vast.vast_api import VastApi
 
 ENV = {
@@ -49,3 +52,13 @@ def test_deps_are_built_without_any_network_call(tmp_path: Path) -> None:
     assert deps.last_activity() is None
     assert wiring.key == tmp_path / "gpu" / "ssh" / "id_ed25519"
     assert calls == []
+
+
+def test_ready_refuses_at_once_once_the_service_stops(tmp_path: Path) -> None:
+    cfg = config_from_env({**ENV, "PRUEFSTAND_DATA_ROOT": str(tmp_path)})
+    stop = threading.Event()
+    stop.set()
+    api = VastApi(lambda method, path, body: (500, None))
+    wiring = Wiring(cfg, api, BearerSwitch(cfg.tunnel_base), Activity(), stop=stop)
+    with pytest.raises(StoppingError, match="stopping"):
+        wiring.ready("b" * 43)

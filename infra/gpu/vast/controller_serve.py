@@ -30,16 +30,16 @@ from vast.vast_api import VastApi
 FORWARDER = ("127.0.0.1", 11434)
 
 
-def _wiring() -> tuple[Wiring, Files]:
+def _wiring(stop: threading.Event | None = None) -> tuple[Wiring, Files]:
     cfg = config_from_env(os.environ)
     switch = BearerSwitch(cfg.tunnel_base)
-    wiring = Wiring(cfg, VastApi.from_key(cfg.vast_key), switch, Activity())
+    wiring = Wiring(cfg, VastApi.from_key(cfg.vast_key), switch, Activity(), stop=stop)
     return wiring, Files(cfg.gpu_dir)
 
 
 def serve(stop: threading.Event) -> int:
-    """Run the controller until ``stop`` is set; returns 0."""
-    wiring, files = _wiring()
+    """Run the controller until ``stop`` is set; returns 0 (a pull in flight aborts on stop)."""
+    wiring, files = _wiring(stop)
     ensure_ssh_key(wiring.key)
     judges = frozenset({wiring.cfg.serve.judge})
     fwd = serve_forwarder(FORWARDER, wiring.switch, wiring.activity, judge_tags=judges)

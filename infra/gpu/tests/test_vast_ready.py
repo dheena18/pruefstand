@@ -9,6 +9,7 @@ from vast.ready import (
     JudgeDigestError,
     ReadyError,
     ServeSet,
+    StoppingError,
     check_auth,
     check_digests,
     check_placement,
@@ -81,6 +82,14 @@ def test_pull_gives_up_after_the_attempts() -> None:
     ollama = Ollama({("GET", "/api/tags"): [(200, _tags())], ("POST", "/api/pull"): [(524, None)]})
     with pytest.raises(ReadyError, match="pull"):
         pull_all(ollama, SERVE, attempts=3)
+
+
+def test_a_stop_ends_the_pull_between_attempts() -> None:
+    ollama = Ollama({("GET", "/api/tags"): [(200, _tags())], ("POST", "/api/pull"): [(524, None)]})
+    answers = iter([False, True])
+    with pytest.raises(StoppingError, match="stopping"):
+        pull_all(ollama, SERVE, attempts=40, stopping=lambda: next(answers))
+    assert sum(c[1] == "/api/pull" for c in ollama.calls) == 1
 
 
 def test_digests_match_the_catalogue() -> None:
