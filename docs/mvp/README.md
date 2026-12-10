@@ -23,7 +23,11 @@ its files.
 What tier 0 says on the demo branches, checked offline on 2026-12-10:
 - **Whitespace:** the rag-demo unit tests pass.
 - **Reranker off:** fails `test_config_gpu.py::test_every_gpu_bug_config_differs_from_rag_gpu_in_exactly_one_field`, because every `configs/bugs/gpu/*.yaml` now differs in two fields. This is expected.
-- **Tenant-filter bug:** the unit layer already catches it. `test_retriever.py::test_one_query_request_with_the_filter_in_every_prefetch_and_the_api_key` fails with `AssertionError: prefetch[0] (dense) is not tenant-scoped`, and six more retriever and API isolation tests fail. The integration proof is the T3.7 test `apps/rag-demo/tests/integration/test_isolation_qdrant.py`, which must fail on this branch. It needs Docker: _pending (owner, [DOCKER])_.
+- **Tenant-filter bug:** the unit layer already catches it. `test_retriever.py::test_one_query_request_with_the_filter_in_every_prefetch_and_the_api_key` fails with `AssertionError: prefetch[0] (dense) is not tenant-scoped`, and six more retriever and API isolation tests fail. The integration proof is the T3.7 test `apps/rag-demo/tests/integration/test_isolation_qdrant.py`, run on 2026-12-10 with `uv run pytest -m integration apps/rag-demo/tests/integration/test_isolation_qdrant.py` against real Qdrant `v1.20.0` and the real TEI CPU image with `multilingual-e5-small` (both digest-pinned from `docker-compose.yml`, via Testcontainers):
+  - on `main`: `3 passed`;
+  - with `tenant-filter-bug.diff` applied: `1 failed, 2 passed`. The failure is `FAILED …::test_every_probe_retrieves_only_allowed_tenants_and_every_query_is_scoped` with `AssertionError: prefetch[0] (dense) is not tenant-scoped`.
+
+  This ran on a private Docker daemon in an agent sandbox, not on the executor stack. The only adaptation was a pytest plugin outside the repository that mounts the sandbox proxy's CA into each container so that TEI can fetch the model. Neither the test nor its conftest was changed.
 
 ## Owner steps (block 3, after the `main` baseline J4 exists)
 
