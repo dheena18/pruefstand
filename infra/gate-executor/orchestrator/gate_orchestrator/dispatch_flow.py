@@ -1,9 +1,11 @@
 """One owner dispatch of ``gate-executor.yml`` from inputs to statuses (D288, P4.2, D1095).
 
 Order: read the PR, its changed files and statuses → :func:`select_jobs` → for a ``pending`` job
-post it (only on change) and record ``pending``; for a ``gate`` job hand it to ``run_gate`` (lock,
-preflight, run, result; :mod:`gate_job`). An actor outside ``maintainers.txt`` ends with exit 2 and
-no status. A PR without gated paths ends with exit 0 and no status (``gate-router.yml`` owns it).
+post it (only on change) and record ``pending``; for a ``gate`` job hand it to ``run_gate``
+(lock, preflight, run, result; :mod:`gate_job`), or, while the on-demand GPU is offline, post
+and record ``pending`` "awaiting GPU" instead (D1521). An actor outside ``maintainers.txt`` ends
+with exit 2 and no status. A PR without gated paths ends with exit 0 and no status
+(``gate-router.yml`` owns it).
 Pure apart from the injected reader, poster and callables.
 """
 
@@ -14,6 +16,7 @@ from pathlib import Path
 from typing import Protocol
 
 from gate_orchestrator.github_read import Json, status_of
+from gate_orchestrator.gpu_state import AWAITING_GPU, GpuState
 from gate_orchestrator.jobs import select_jobs
 from gate_orchestrator.models import Dispatch, Job, ProcessedEntry
 from gate_orchestrator.report import current_gate_status, post_state
@@ -51,6 +54,7 @@ class Deps:
     gated_paths: Sequence[str]
     maintainers: frozenset[str]
     now: Callable[[], datetime]
+    gpu: Callable[[], GpuState]
 
 
 def load_maintainers(path: Path = MAINTAINERS) -> frozenset[str]:
@@ -103,6 +107,10 @@ def run_dispatch(dispatch: Dispatch, deps: Deps) -> int:
         if job.kind == "pending":
             current = current_gate_status(deps.reader.statuses(job.sha))
             post_state(deps.poster, job.sha, "pending", job.reason or "", current)
+            _record(deps, dispatch, job, "pending")
+        elif not deps.gpu().online:  # D1521: the PR stays pending; the owner dispatches again
+            current = current_gate_status(deps.reader.statuses(job.sha))
+            post_state(deps.poster, job.sha, "pending", AWAITING_GPU, current)
             _record(deps, dispatch, job, "pending")
         else:
             _record(deps, dispatch, job, deps.run_gate(job))

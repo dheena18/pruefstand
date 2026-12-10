@@ -127,8 +127,14 @@ def _deps(
         key = f"{args[1]}:{ref}"
         return (codes[key].pop(0) if codes.get(key) else 0), ""
 
+    gpu = tmp / "controller.json"  # D1521: an online controller, fresh at the poll's clock
+    gpu.write_text('{"state": "READY", "updated_at": "2026-11-17T11:59:00+00:00"}', "utf-8")
     deps = PollDeps(
-        env={"PRUEFSTAND_HOME": str(tmp / "home"), "PRUEFSTAND_MAIN_DIR": str(REPO)},
+        env={
+            "PRUEFSTAND_HOME": str(tmp / "home"),
+            "PRUEFSTAND_MAIN_DIR": str(REPO),
+            "PRUEFSTAND_GPU_STATE": str(gpu),
+        },
         reader=_Reader(head),
         run=run,
         run_job=lambda attempt, health: job_result,

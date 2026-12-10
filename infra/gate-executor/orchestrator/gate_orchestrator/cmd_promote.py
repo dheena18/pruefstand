@@ -19,6 +19,7 @@ from gate_orchestrator.dispatch_flow import IMAGE_CONTEXT
 from gate_orchestrator.gate_job import run_gate_job
 from gate_orchestrator.gate_run import Runner, digest_from_status
 from gate_orchestrator.github_read import GitHubReadError, status_of
+from gate_orchestrator.gpu_state import read_gpu_state, state_path
 from gate_orchestrator.jobs import load_gated_paths
 from gate_orchestrator.main_filter import MainDiffReader, skip_reason
 from gate_orchestrator.models import Job
@@ -84,6 +85,10 @@ def _main(deps: PollDeps, state: Path, work: Path) -> None:
     if reason is not None:  # D1520: no gated change since the promoted main
         deps.log.lines.append(f"main {head[:7]}: {reason}")
         (state / "promote_main_sha").write_text(head + "\n", encoding="utf-8")
+        return
+    gpu = read_gpu_state(state_path(deps.env), deps.now())
+    if not gpu.online:  # D1521: no instance up; the head is not recorded, so the next poll retries
+        deps.log.lines.append(f"main {head[:7]}: {gpu.detail}; retried next poll")
         return
     digest = digest_from_status(status_of(deps.reader.statuses(head), IMAGE_CONTEXT))
     if digest is None:

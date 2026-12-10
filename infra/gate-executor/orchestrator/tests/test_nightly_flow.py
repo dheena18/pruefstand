@@ -73,11 +73,28 @@ def pushed(monkeypatch: pytest.MonkeyPatch) -> list[Mapping[str, str]]:
     return sent
 
 
-def _night(tmp: Path, host: Host, *, now: datetime = START) -> tuple[SpyPoster, Path]:
+def _night(
+    tmp: Path,
+    host: Host,
+    *,
+    now: datetime = START,
+    nightly: str = "enabled",
+    gpu: str | None = "READY",
+) -> tuple[SpyPoster, Path]:
     home = tmp / "home"
     poster = SpyPoster()
+    gpu_file = tmp / "gpu" / "controller.json"
+    if gpu is not None:  # the controller state file of D1521, fresh at `now`
+        gpu_file.parent.mkdir(parents=True, exist_ok=True)
+        body = {"state": gpu, "updated_at": now.isoformat()}
+        gpu_file.write_text(json.dumps(body), encoding="utf-8")
     deps = NightDeps(
-        env={"PRUEFSTAND_HOME": str(home), "PRUEFSTAND_MAIN_DIR": str(REPO)},
+        env={
+            "PRUEFSTAND_HOME": str(home),
+            "PRUEFSTAND_MAIN_DIR": str(REPO),
+            "PRUEFSTAND_NIGHTLY": nightly,
+            "PRUEFSTAND_GPU_STATE": str(gpu_file),
+        },
         reader=_Reader(),
         poster=poster,
         run=host,
@@ -87,6 +104,26 @@ def _night(tmp: Path, host: Host, *, now: datetime = START) -> tuple[SpyPoster, 
     deps.lock_dir.mkdir(exist_ok=True)
     assert run_nightly(DEADLINE, tmp / "report", deps) == 0
     return poster, home
+
+
+@pytest.mark.parametrize(
+    ("nightly", "gpu", "status"),
+    [
+        ("disabled", "READY", "skipped: nightly disabled"),
+        ("enabled", None, "skipped: gpu offline"),
+        ("enabled", "IDLE", "skipped: gpu offline"),
+    ],
+)
+def test_a_disabled_nightly_or_an_offline_gpu_skips_before_the_lock(
+    tmp_path: Path, pushed: list[Mapping[str, str]], nightly: str, gpu: str | None, status: str
+) -> None:
+    host = Host()
+    poster, home = _night(tmp_path, host, nightly=nightly, gpu=gpu)  # D1521
+    assert host.calls == []  # no lock, no preflight, no switch-mode
+    assert pushed[-1]["last_nightly_status"] == status
+    assert pushed[-1]["gpu_online"] == ("true" if gpu == "READY" else "false")
+    assert _counter(home) == "0"
+    assert poster.calls[-1][:4] == ("post_status", HEAD, "success", status)
 
 
 def _counter(home: Path) -> str:

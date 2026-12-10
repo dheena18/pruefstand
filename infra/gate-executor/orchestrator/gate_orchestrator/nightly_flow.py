@@ -19,6 +19,14 @@ from gate_orchestrator import heartbeat_store
 from gate_orchestrator.dispatch_flow import IMAGE_CONTEXT
 from gate_orchestrator.gate_run import Runner, digest_from_status
 from gate_orchestrator.github_read import Json, status_of
+from gate_orchestrator.gpu_state import (
+    NIGHTLY_DISABLED,
+    NIGHTLY_GPU_OFFLINE,
+    heartbeat_fields,
+    nightly_enabled,
+    read_gpu_state,
+    state_path,
+)
 from gate_orchestrator.heartbeat import nightly_fields
 from gate_orchestrator.image import ImageVerificationError
 from gate_orchestrator.infra import InfraError, run_with_retry
@@ -47,8 +55,8 @@ class MainReader(Protocol):
 
 def final_status(status: str) -> tuple[str, str]:
     """``(state, description)`` of ``pruefstand/nightly`` for a ``last_nightly_status`` value."""
-    if status == "skipped: maintenance":
-        return "success", "skipped: maintenance"
+    if status in ("skipped: maintenance", NIGHTLY_GPU_OFFLINE, NIGHTLY_DISABLED):
+        return "success", status
     if status in STATE:
         return STATE[status], f"nightly {status}"
     return "error", f"nightly {status}"
@@ -173,7 +181,8 @@ def _finish(deps: NightDeps, head: str, status: str) -> int:
     path = heartbeat_store.payload_path(deps.env)
     fields = nightly_fields(heartbeat_store.load(path), status, now)
     result = {"ok": "success", "failed": "failure"}.get(status, "skipped")
-    heartbeat_store.update(path, {**fields, "last_nightly_result": result}, now)
+    gpu = heartbeat_fields(deps.env, now)
+    heartbeat_store.update(path, {**fields, **gpu, "last_nightly_result": result}, now)
     finish_nightly(nightly_counter_path(deps.env), status)
     if head:
         deps.poster.post_status(head, *final_status(status))  # type: ignore[arg-type]  # one of the four states
@@ -189,6 +198,10 @@ def run_nightly(deadline: datetime, report_dir: Path, deps: NightDeps) -> int:
         return _finish(deps, head, "aborted: window_exceeded")
     if maintenance_path(deps.lock_dir).exists():
         return _finish(deps, head, "skipped: maintenance")
+    if not nightly_enabled(env):  # D1521: unfunded on the on-demand GPUs
+        return _finish(deps, head, NIGHTLY_DISABLED)
+    if not read_gpu_state(state_path(env), deps.now()).online:
+        return _finish(deps, head, NIGHTLY_GPU_OFFLINE)
     digest = (
         digest_from_status(status_of(deps.reader.statuses(head), IMAGE_CONTEXT)) if head else None
     )
