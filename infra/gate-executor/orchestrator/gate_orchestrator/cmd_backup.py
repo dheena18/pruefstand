@@ -10,13 +10,18 @@ from gate_orchestrator import heartbeat_store
 from gate_orchestrator.backup_check import laptop_backup_age_days, summary
 
 
+def utc_now() -> datetime:
+    """The aware UTC clock reading of ``backup-check`` (module-level seam the tests pin)."""
+    return datetime.now(UTC)
+
+
 def backup_check(args: argparse.Namespace) -> int:
     """Exit 0 after writing the summary and pushing the heartbeat; 1 without a data root."""
     root = os.environ.get("PRUEFSTAND_DATA_ROOT", "")
     if not root or not Path(root).is_dir():
         sys.stderr.write("backup-check: PRUEFSTAND_DATA_ROOT is not a directory\n")
         return 1
-    now = datetime.now(UTC)
+    now = utc_now()
     age, reason = laptop_backup_age_days(Path(root) / "backups", now)
     text = summary(age, reason)
     if args.summary:
