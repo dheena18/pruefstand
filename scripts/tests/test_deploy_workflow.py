@@ -1,4 +1,4 @@
-"""Structure of .github/workflows/deploy.yml (T8.5 S1: D243, N5.1, N5.2, UI12-19, UI13-06, UI13-20)."""
+"""Structure of .github/workflows/deploy.yml (T8.5 S1: D243, N5.2, UI12-19, UI13-06, UI13-20)."""
 
 import re
 from pathlib import Path
@@ -78,7 +78,9 @@ def test_data_is_pinned_once_and_fetched_anonymously() -> None:
 
 def test_verify_runs_before_the_handoff() -> None:
     steps = _steps("fetch-data")
-    verify = next(i for i, s in enumerate(steps) if "verify_dashboard_export.py" in str(s.get("run")))
+    verify = next(
+        i for i, s in enumerate(steps) if "verify_dashboard_export.py" in str(s.get("run"))
+    )
     upload = next(
         i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/upload-art")
     )
@@ -97,7 +99,7 @@ def test_build_uses_the_tree_as_is_and_the_demo_url_variable() -> None:
 
 
 def test_dashboard_site_artifact() -> None:
-    (upload,) = [s for s in _uses("build-dashboard", "actions/upload-artifact@")]
+    (upload,) = _uses("build-dashboard", "actions/upload-artifact@")
     assert upload["with"]["name"] == "dashboard-site"
     assert upload["with"]["path"] == "apps/dashboard/out"
     assert upload["with"]["retention-days"] == 90
@@ -107,7 +109,8 @@ def test_no_workflow_references_vercel_fly_or_demo_environments() -> None:
     for path in sorted(WORKFLOWS.glob("*.y*ml")):
         text = path.read_text(encoding="utf-8").lower()
         assert "vercel" not in text, path.name
-        assert "fly.io" not in text and "flyctl" not in text, path.name
+        assert "fly.io" not in text, path.name
+        assert "flyctl" not in text, path.name
         assert "environment: demo" not in text, path.name
         assert "environment: preview" not in text, path.name
 
