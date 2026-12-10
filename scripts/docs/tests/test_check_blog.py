@@ -20,7 +20,9 @@ VALID = (
 )
 
 
-def _blog(tmp_path: Path, post: str, linkedin: str = "One number: {{rq3_detection_statistical}}.") -> Path:
+def _blog(
+    tmp_path: Path, post: str, linkedin: str = "One number: {{rq3_detection_statistical}}."
+) -> Path:
     (tmp_path / "numbers.json").write_text(json.dumps(NUMBERS), encoding="utf-8")
     (tmp_path / "2026-xx-pruefstand.md").write_text(post, encoding="utf-8")
     (tmp_path / "linkedin.txt").write_text(linkedin, encoding="utf-8")
@@ -31,7 +33,9 @@ def test_valid_draft_passes(tmp_path: Path) -> None:
     assert main([str(_blog(tmp_path, VALID))]) == 0
 
 
-def test_unresolved_headline_placeholder_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_unresolved_headline_placeholder_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     numbers = {**NUMBERS, "rq3_detection_statistical": None}
     found = check_text("post.md", VALID, numbers)
     assert any("unresolved placeholder {{rq3_detection_statistical}}" in f for f in found)
@@ -43,7 +47,9 @@ def test_unresolved_headline_placeholder_fails(tmp_path: Path, capsys: pytest.Ca
 
 
 def test_bare_pooled_number_without_the_stratum_in_the_paragraph_fails() -> None:
-    text = "Intro {{rq3_detection_statistical}}.\n\nIt detects {{rq3_detection}} of all mutations.\n"
+    text = (
+        "Intro {{rq3_detection_statistical}}.\n\nIt detects {{rq3_detection}} of all mutations.\n"
+    )
     assert check_text("post.md", text, NUMBERS) == [
         "post.md: pooled {{rq3_detection}} without {{rq3_detection_statistical}} in the paragraph"
     ]
@@ -74,7 +80,9 @@ def test_linkedin_limits_on_numbers_links_and_hashtags() -> None:
     ]
 
 
-def test_links_are_checked_only_with_links(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_links_are_checked_only_with_links(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     folder = _blog(tmp_path, VALID)
     assert main([str(folder), "--links"], status=lambda url: 200) == 0
     assert main([str(folder), "--links"], status=lambda url: 404) == 1

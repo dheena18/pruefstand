@@ -63,7 +63,9 @@ def check_text(name: str, text: str, numbers: Numbers) -> list[str]:
     for paragraph in re.split(r"\n\s*\n", text):
         keys = set(PLACEHOLDER.findall(paragraph))
         if POOLED in keys and HEADLINE not in keys:
-            out.append(f"{name}: pooled {{{{{POOLED}}}}} without {{{{{HEADLINE}}}}} in the paragraph")
+            out.append(
+                f"{name}: pooled {{{{{POOLED}}}}} without {{{{{HEADLINE}}}}} in the paragraph"
+            )
     out += [f"{name}: banned word {m.group()!r}" for m in BANNED.finditer(text)]
     return out
 
@@ -98,6 +100,15 @@ def http_status(url: str) -> int:
     return 0
 
 
+def _dead_links(name: str, text: str, status: Status) -> list[str]:
+    out = []
+    for url in LINK.findall(text):
+        code = status(url)
+        if not 200 <= code < 400:
+            out.append(f"{name}: {url} answered {code or 'no connection'}")
+    return out
+
+
 def check_dir(folder: Path, numbers: Numbers, status: Status | None = None) -> list[str]:
     """All findings for the drafts in ``folder`` (links only with ``status``)."""
     out: list[str] = []
@@ -107,10 +118,8 @@ def check_dir(folder: Path, numbers: Numbers, status: Status | None = None) -> l
         out += check_text(path.name, text, numbers)
         if path.name == LINKEDIN:
             out += check_linkedin(text, numbers)
-        for url in LINK.findall(text) if status is not None else ():
-            code = status(url)
-            if not 200 <= code < 400:
-                out.append(f"{path.name}: {url} answered {code or 'no connection'}")
+        if status is not None:
+            out += _dead_links(path.name, text, status)
     if not drafts:
         out.append(f"{folder}: no drafts (*.md, {LINKEDIN})")
     return out
