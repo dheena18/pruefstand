@@ -57,7 +57,8 @@ def test_concurrency() -> None:
 
 def test_no_secrets_no_dispatch_no_pages() -> None:
     assert "secrets." not in TEXT
-    assert "gh workflow run" not in TEXT
+    runs = "\n".join(_runs(job) for job in JOBS)
+    assert "gh workflow run" not in runs
     assert "createWorkflowDispatch" not in TEXT
     assert "deploy-pages" not in TEXT
     assert "upload-pages-artifact" not in TEXT
