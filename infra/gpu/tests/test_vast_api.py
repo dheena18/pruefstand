@@ -1,8 +1,11 @@
 """The controller's Vast REST client (ADR-0022 item 5). A recording transport, no network."""
 
+import importlib
+import urllib.request
 from typing import Any
 
 import pytest
+from vast import http_json
 from vast.vast_api import VastApi, VastApiError, check_api_key, check_template_id
 
 KEY = "k" * 64
@@ -123,3 +126,12 @@ def test_key_and_template_shapes() -> None:
     for bad in ("", TEMPLATE.upper(), TEMPLATE[:-1]):
         with pytest.raises(ValueError, match="VAST_TEMPLATE_ID"):
             check_template_id(bad)
+
+
+def test_the_transport_ignores_environment_proxies(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
+    opener = importlib.reload(http_json).OPENER  # built while a proxy is in the environment
+    proxies = [h for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler)]
+    assert all(
+        getattr(h, "proxies", None) == {} for h in proxies
+    )  # the empty ProxyHandler replaces the env default

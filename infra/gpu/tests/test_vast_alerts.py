@@ -19,12 +19,23 @@ from vast.alerts import ISSUE_TITLE, AlertSink, sanitize
         "Bearer abcdefghijklmnopqrstuvwxyz012345",
         "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=",
         "instance 28471934",
+        "password=hunter2-secret",
+        "WEB_PASSWORD: s3cr3t",
+        "api_key=abc123",
+        "token = xyz789",
     ],
 )
 def test_sanitize_removes_addresses_tokens_and_ids(secret: str) -> None:
     text = sanitize(f"BOOTING timeout: {secret} did not answer")
-    for part in secret.replace("/", " ").split():
-        if len(part) > 3 and part not in {"instance", "Bearer"}:
+    for part in secret.replace("/", " ").replace("=", " ").replace(":", " ").split():
+        if len(part) > 3 and part.lower() not in {
+            "instance",
+            "bearer",
+            "password",
+            "web_password",
+            "api_key",
+            "token",
+        }:
             assert part not in text
     assert text.startswith("BOOTING timeout:")
 

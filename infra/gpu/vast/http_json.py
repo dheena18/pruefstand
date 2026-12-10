@@ -19,7 +19,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect())
+# no environment proxies (HTTP_PROXY etc.), no redirects
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
 
 def _parse(raw: bytes) -> object:
@@ -50,7 +51,7 @@ def https_transport(
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(base + path, data=data, method=method, headers=headers)  # noqa: S310 - https only
         try:
-            with _OPENER.open(req, timeout=TIMEOUT_S) as resp:
+            with OPENER.open(req, timeout=TIMEOUT_S) as resp:
                 return int(resp.status), _parse(resp.read())
         except urllib.error.HTTPError as err:
             return int(err.code), _parse(err.read())
