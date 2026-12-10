@@ -3,7 +3,12 @@
 # Build context = repository root. Per image set PKG (uv workspace member name), ENTRYPOINT_BIN and,
 # if the service listens, HEALTHCHECK_CMD. Smoke image: --build-arg PKG=pruefstand (the defaults).
 #   docker build -f infra/docker/python-uv.Dockerfile --build-arg GIT_SHA="$(git rev-parse HEAD)" -t pruefstand-smoke .
-FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS base
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS base
+# Debian security fixes newer than the pinned base digest (trivy HIGH gate, D1321): upgrade at build time.
+# Unpinned on purpose: bookworm-security serves only its latest version, so exact pins break at the next DSA.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
 FROM ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 AS uv
 
