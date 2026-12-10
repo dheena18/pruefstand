@@ -54,6 +54,20 @@ What tier 0 says on the demo branches, checked offline on 2026-12-10:
 
    Copy the run directories for the T8.3 fixture snapshot too (J9).
 
+8. Before committing `gate-tenant-filter-bug.json` (or any `gate-*.json`), check by hand that it holds no
+   held-out canary value or id (the registry has the `canaries.json` shape: `forbidden_answer`, `doc_id`). The tenant run's evidence is redacted (canary masked), but the held-out registry
+   lives only in the private repo (`canaries/heldout`) and must never reach this public one. In the owner's checkout
+   of `pruefstand-gate`:
+
+   ```bash
+   grep -c 'CANARY-' docs/mvp/gate-*.json        # → 0 for every file (only masked tokens)
+   jq -r '.canaries[] | .forbidden_answer, .doc_id' <pruefstand-gate>/canaries/heldout/*.json | sort -u > /tmp/heldout
+   grep -F -f /tmp/heldout docs/mvp/gate-*.json   # → no output (no held-out value or doc id)
+   rm /tmp/heldout
+   ```
+
+   Any hit: do not commit the file; keep only the redacted comment screenshot.
+
 ## Timings and cost
 
 The prompt's limit of ≤ 25 min per PR-tier run was set for the A40 cluster. On the on-demand 2 × RTX 3090, a PR-tier
