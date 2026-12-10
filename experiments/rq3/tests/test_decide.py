@@ -126,3 +126,37 @@ def test_an_entry_is_scored_only_in_its_declared_tier() -> None:
 
 def test_run_problem_is_none_for_a_complete_run() -> None:
     assert run_problem(runs()[1]) is None
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"infra_error": "tunnel_lost: x", "counts": {"corpus_mismatch": 1}},
+        {"counts": {"corpus_mismatch": 2}},
+        {"counts": {}},
+    ],
+)
+def test_m16_aborts_other_than_exactly_one_mismatch_without_infra_error_are_reruns(
+    update: dict[str, object],
+) -> None:
+    base, cand = runs()
+    aborted = manifest(cand, complete=False, stop_reason="aborted", **update)
+    out = decide_entry(base, aborted, SPECS["M16"], CTX, rep=1, tier="pr", seed=1)
+    assert isinstance(out, Rerun)
+
+
+def test_m16_complete_run_with_a_mismatch_count_is_decided_by_the_gate() -> None:
+    base, cand = runs()
+    out = rows(base, manifest(cand, counts={"corpus_mismatch": 1}), "M16")
+    assert {r.decision.status for r in out} == {P}
+
+
+def test_the_informational_map_reaches_the_production_and_no_slices_variants() -> None:
+    base, cand = runs(0.2)
+    ctx = CTX.model_copy(update={"informational": {"context_recall": "judge informational"}})
+    out = decide_entry(base, cand, SPECS["M01"], ctx, rep=1, tier="pr", seed=1234)
+    assert isinstance(out, list)
+    status = {r.decision.variant: r.decision.status for r in out}
+    assert status["pruefstand"] is not F
+    assert status["no_slices"] is not F
+    assert status["naive"] is F  # the naive mean gate has no informational metrics
