@@ -132,10 +132,11 @@ jobs:
           node scripts/dashboard/validate_data.mjs apps/dashboard/fixtures/empty
       - name: State coverage (ui-spec 14.1)
         run: node scripts/dashboard/check_fixture_states.mjs
-      - name: derive.py is reproducible
+      - name: Committed fixtures match the scripts (D1527)
         run: |
-          uv run python scripts/dashboard/derive.py
-          git diff --exit-code -- apps/dashboard/fixtures/raw
+          scripts/dashboard/rebuild_fixtures.sh
+          git diff --exit-code -- apps/dashboard/fixtures
+          test -z "$(git status --porcelain --untracked-files=all -- apps/dashboard/fixtures)"
       - name: SOURCE.md is at most 30 days old (informational until M7)
         continue-on-error: true
         run: |

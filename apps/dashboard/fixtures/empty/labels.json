@@ -17,6 +17,7 @@
     "applicable_clusters<30": "fewer than 30 clusters",
     "judge_degraded": "judge errors above 5 %",
     "judge_drift": "judge drift",
+    "judge_skipped": "judge did not run",
     "judge_truncated": "judge input truncated",
     "judge_uncalibrated": "judge not calibrated",
     "refusal_outside_nightly_full": "refusal gated only in nightly full",

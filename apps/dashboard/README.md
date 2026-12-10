@@ -39,6 +39,10 @@ directories they come from. Refresh with `scripts/dashboard/refresh_snapshot.sh 
 Local dev: `DASHBOARD_DATA_DIR=fixtures/populated node ../../scripts/dashboard/build.mjs`, or copy a tree to
 `public/data/` and run `pnpm dev`.
 
+`scripts/dashboard/rebuild_fixtures.sh` re-runs the offline steps of `refresh_snapshot.sh` (re-gate, `derive.py`,
+`export-dashboard`, `derive_fixtures.mjs`) on the committed `fixtures/raw/`. The `fixtures` job in `ui.yml` runs it
+and fails on any diff, so after a change to the export or to these scripts, run it and commit the result (D1527).
+
 ## Pages, components, i18n (T8.2a)
 
 | Route                  | Source                                | What                                                                             |
