@@ -1,13 +1,14 @@
 """Turn the README quickstart block into a shell script (T9.2 S3); the README is the single source.
 
-The block is the one fenced ``bash`` block between ``<!-- quickstart -->`` and ``<!-- /quickstart -->``. Each
-non-empty, non-comment line is one command (at most five). The script runs them in order in one shell (so ``cd``
-and variables carry over), records each exit code and prints ``quickstart exit codes: <c1> ... <cN>`` at the end;
-the CI job asserts on that line (the last command is the bug run, whose gate exits 1).
+The block is the one fenced ``bash`` block between ``<!-- quickstart -->`` and ``<!-- /quickstart
+-->``. Each non-empty, non-comment line is one command (at most five). The script runs them in order
+in one shell (so ``cd`` and variables carry over), records each exit code and prints ``quickstart
+exit codes: <c1> ... <cN>`` at the end; the CI job asserts on that line (the last command is the bug
+run, whose gate exits 1).
 
-Usage: ``python scripts/docs/extract_quickstart.py [--readme README.md] [--install-from WHEEL]``; with
-``--install-from`` the line ``uv tool install pruefstand`` installs the given wheel instead (CI tests the PR's
-wheel before it is on PyPI).
+Usage: ``python scripts/docs/extract_quickstart.py [--readme README.md] [--install-from WHEEL]``;
+with ``--install-from`` the line ``uv tool install pruefstand`` installs the given wheel instead (CI
+tests the PR's wheel before it is on PyPI).
 """
 
 import argparse
@@ -53,14 +54,10 @@ def script(cmds: Sequence[str], install_from: str | None = None) -> str:
         "set -uo pipefail",
         "codes=()",
     ]
-    for cmd in cmds:
-        if install_from is not None and cmd == INSTALL:
-            cmd = f"uv tool install {shlex.quote(install_from)}"
-        out += [
-            f"echo '+ {cmd.replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'",
-            cmd,
-            "codes+=($?)",
-        ]
+    for original in cmds:
+        swap = install_from is not None and original == INSTALL
+        cmd = f"uv tool install {shlex.quote(str(install_from))}" if swap else original
+        out += [f"echo {shlex.quote('+ ' + cmd)}", cmd, "codes+=($?)"]
     out.append('echo "quickstart exit codes: ${codes[*]}"')
     return "\n".join(out) + "\n"
 

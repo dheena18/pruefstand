@@ -1,4 +1,4 @@
-"""``pruefstand init --example quickstart`` (T9.2 S2): the bundled example, copied out of the package."""
+"""``pruefstand init --example quickstart`` (T9.2 S2): the bundled example, out of the package."""
 
 from pathlib import Path
 

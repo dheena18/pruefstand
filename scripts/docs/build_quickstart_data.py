@@ -1,17 +1,19 @@
 """Generate the quickstart package data from the repository sources (T9.2 S2).
 
-``pruefstand init --example quickstart <dir>`` copies ``pruefstand/examples/quickstart/`` out of the wheel. Every
-file there except the hand-written ``docker-compose.yml`` is derived from a repository source, so the two never
-drift:
+``pruefstand init --example quickstart <dir>`` copies ``pruefstand/examples/quickstart/`` out of the
+wheel. Every file there except the hand-written ``docker-compose.yml`` is derived from a repository
+source, so the two never drift:
 
-* ``corpus/``       <- ``corpus/slice_v1/`` (the real 5-law slice corpus with ``canaries.public.json``)
+* ``corpus/``       <- ``corpus/slice_v1/`` (the real 5-law slice corpus with
+  ``canaries.public.json``)
 * ``dataset/``      <- ``datasets/fixtures/slice_v1/`` (the 40 hand-written cases, T1.11)
 * ``rag.yaml``      <- ``apps/rag-demo/configs/rag.yaml`` (tier-1 CPU profile, ``reranker: off``)
 * ``rag.bug.yaml``  <- ``apps/rag-demo/configs/bugs/tenant_filter_post_topk.yaml``
-* ``pruefstand.yaml`` <- ``examples/live/pruefstand.yaml`` with the dataset and baseline paths of the quickstart
-  directory
+* ``pruefstand.yaml`` <- ``examples/live/pruefstand.yaml`` with the dataset and baseline paths of
+  the quickstart directory
 
-Usage: ``python scripts/docs/build_quickstart_data.py [--check]``; ``--check`` writes nothing and exits 1 on drift.
+Usage: ``python scripts/docs/build_quickstart_data.py [--check]``; ``--check`` writes nothing and
+exits 1 on drift.
 """
 
 import argparse
