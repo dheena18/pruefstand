@@ -30,8 +30,14 @@ on every route, and idle instances are destroyed after 10 minutes.
    root before the destroy.
 2. **Serving.** The image's one Ollama server on `127.0.0.1:11434` serves both GPUs
    (`OLLAMA_MAX_LOADED_MODELS=3`, `OLLAMA_NUM_PARALLEL=4`, `OLLAMA_KEEP_ALIVE=-1`, `OLLAMA_FLASH_ATTENTION=1`,
-   `OLLAMA_KV_CACHE_TYPE=q8_0`; D1504). Only the image's Caddy on port **21434** is reachable from outside; it
-   requires `Authorization: Bearer <WEB_PASSWORD>` (D1502). Port 11434 is never mapped.
+   `OLLAMA_KV_CACHE_TYPE=q8_0`; D1504). Only the image's Caddy on port **21434** is reachable from outside (port 11434 is never
+   mapped). Caddy lets a request through to Ollama with **any** of: `Authorization: Bearer <WEB_PASSWORD>` (what
+   Prüfstand sends, only in that header, never as `?token=`), `Bearer <OPEN_BUTTON_TOKEN>` (generated and known by
+   Vast), `?token=<either>`, the `<label>_auth_token` cookie, or basic auth as user `vastai` with `WEB_PASSWORD`
+   (D1502, D1508). Caddy prints `WEB_PASSWORD` in its own startup log, so only `/var/log/ollama.log` and Prüfstand
+   outputs are ever copied off an instance. The image's portal can open Cloudflare quick tunnels
+   (`*.trycloudflare.com`) to the same port; the template leaves the portal port unmapped and the instance's
+   watchdog stops any quick tunnel it finds (D1508).
 3. **Reach.** A Cloudflare tunnel (the image's `cloudflared`, `CF_TUNNEL_TOKEN` account variable) publishes
    `http://localhost:21434` under the owner's hostname. The VM never uses the instance's public IP; the host's
    public 21434 mapping exists but is bearer-protected like the tunnel (proved on the first instance).
@@ -65,8 +71,19 @@ on every route, and idle instances are destroyed after 10 minutes.
    standard entry only until the bake-off freezes one candidate (its own decision file and PR, which also changes
    `rag.gpu.yaml`, the fingerprints and the catalogue VRAM/disk budgets for 24 GiB cards). The judge stays
    `gemma3:12b` at its digest.
-9. **Time per call** (D1503): planning window 100 s; `num_predict` caps and in-flight limits keep every call
-   under 90 s; a request running 95 s is stuck. Measured on the first instance.
+9. **Time per call** (D1503): planning window 100 s; `num_predict` caps and in-flight limits (generator ≤ 3 and
+   judge ≤ 4 concurrent requests, enforced on the VM) keep every call under 90 s; a request running 95 s is stuck.
+   Measured on the first instance.
+10. **First-instance proofs** (before any gate work; script in A5, instance-side list in `infra/gpu/vast/README.md`):
+    Caddy, Ollama and the named-tunnel `cloudflared` run; no quick tunnel runs (`get-all-quick-tunnels` is `[]`, no
+    `cloudflared --url`), or one would reject a request without a credential; through the tunnel **and** on the
+    host's public 21434: no credential, a wrong Bearer, a wrong `?token=`, a wrong cookie and basic auth
+    `vastai:<wrong>` are each rejected and `Bearer <WEB_PASSWORD>` is accepted; 11434 is closed; the Cloudflare
+    timeout and the longest real calls are measured; the controller's log copy holds only `ollama.log` (never the
+    Caddy or boot logs); watchdog: (a) with the VM heartbeats paused, nothing in the image calls Ollama's `/api/*`
+    on 127.0.0.1 by itself, (b) one run with a short `PRUEFSTAND_WATCHDOG_IDLE_S` shows `CONTAINER_API_KEY` can
+    destroy the instance, (c) the log path `/var/log/ollama.log` and the GIN line format match `onstart.sh`.
+    The controller enforces a boot timeout, because a refused loader starts no watchdog.
 
 ## Alternatives considered
 
