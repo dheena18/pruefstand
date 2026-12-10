@@ -31,18 +31,22 @@ on every route, and idle instances are destroyed after 10 minutes.
 2. **Serving.** The image's one Ollama server on `127.0.0.1:11434` serves both GPUs
    (`OLLAMA_MAX_LOADED_MODELS=3`, `OLLAMA_NUM_PARALLEL=4`, `OLLAMA_KEEP_ALIVE=-1`, `OLLAMA_FLASH_ATTENTION=1`,
    `OLLAMA_KV_CACHE_TYPE=q8_0`; D1504). Only the image's Caddy on port **21434** is reachable from outside (port 11434 is never
-   mapped). Caddy lets a request through to Ollama with **any** of: `Authorization: Bearer <WEB_PASSWORD>` (what
+   mapped). `WEB_PASSWORD` is **per instance**: the controller generates a fresh one on every create and passes
+   it as instance env, overriding the account value (D1514). Caddy lets a request through to Ollama with **any** of: `Authorization: Bearer <WEB_PASSWORD>` (what
    Prüfstand sends, only in that header, never as `?token=`), `Bearer <OPEN_BUTTON_TOKEN>` (generated and known by
    Vast), `?token=<either>`, the `<label>_auth_token` cookie, or basic auth as user `vastai` with `WEB_PASSWORD`
    (D1502, D1508). Caddy prints `WEB_PASSWORD` in its own startup log, so only `/var/log/ollama.log` and Prüfstand
    outputs are ever copied off an instance. The image's portal can open Cloudflare quick tunnels
    (`*.trycloudflare.com`) to the same port; the template leaves the portal port unmapped and the instance's
    watchdog stops any quick tunnel it finds (D1508).
-3. **Reach.** A Cloudflare tunnel (the image's `cloudflared`, `CF_TUNNEL_TOKEN` account variable) publishes
-   `http://localhost:21434` under the owner's hostname. The VM never uses the instance's public IP; the host's
+3. **Reach.** A **dedicated** Cloudflare tunnel, used only for the Vast GPU instances (the image's `cloudflared`,
+   `CF_TUNNEL_TOKEN` account variable), publishes `http://localhost:21434` under the owner's hostname, so a stolen
+   tunnel token can impersonate only the GPU endpoint (D1513, D1514). The VM never uses the instance's public IP; the host's
    public 21434 mapping exists but is bearer-protected like the tunnel (proved on the first instance).
    - `llm-proxy` (candidate path) forwards to `https://$PRUEFSTAND_GPU_TUNNEL_HOST` and adds the bearer itself
-     (A4); the candidate never sees the token.
+     (A4); the candidate never sees the token. The orchestrator reads the current instance's bearer from the
+     controller's `gpu/instance-secret.json` at the start of each attempt and passes it into the proxy's env
+     (D1514); the controller never restarts containers.
    - Trusted VM-side callers (judge, bench, index) keep `OLLAMA_GPU0_URL` / `OLLAMA_GPU1_URL` =
      `http://127.0.0.1:11434`, now served by the controller's loopback forwarder, which adds the bearer (A5). Code
      and `endpoints.yaml` stay unchanged.
@@ -54,7 +58,11 @@ on every route, and idle instances are destroyed after 10 minutes.
    job queue, and alerts in one issue "GPU controller" in the private repo, never with hostnames, IPs, tokens or
    the domain. Ready means: tunnel and `/api/version` answer with the bearer, the block's catalogue models are
    pulled with the catalogue digests, the three resident models are fully in VRAM, and a request without the token
-   is rejected. If the judge's pulled digest differs from the catalogue digest, the controller stops before any
+   is rejected, and the **rogue-connector check** passes: through the Cloudflare API (read-only token) the
+   dedicated tunnel has exactly one distinct connector and every connection's `origin_ip` is the instance's public
+   IP; checked at READY, before each block and every 10 min. A mismatch stops, destroys, alerts and marks "rotate
+   tunnel token"; a failed API call fails closed (stop + alert), destroying only after 2 consecutive failures
+   (D1514). If the judge's pulled digest differs from the catalogue digest, the controller stops before any
    judged work and reports (owner decision 2026-12-10).
 6. **Controller state file (interface, consumed by the orchestrator and workflows, B2).** The controller writes
    `$PRUEFSTAND_DATA_ROOT/gpu/controller.json` (override: `PRUEFSTAND_GPU_STATE`) atomically (temporary file +
@@ -78,12 +86,20 @@ on every route, and idle instances are destroyed after 10 minutes.
     Caddy, Ollama and the named-tunnel `cloudflared` run; no quick tunnel runs (`get-all-quick-tunnels` is `[]`, no
     `cloudflared --url`), or one would reject a request without a credential; through the tunnel **and** on the
     host's public 21434: no credential, a wrong Bearer, a wrong `?token=`, a wrong cookie and basic auth
-    `vastai:<wrong>` are each rejected and `Bearer <WEB_PASSWORD>` is accepted; 11434 is closed; the Cloudflare
+    `vastai:<wrong>` are each rejected and `Bearer <WEB_PASSWORD>` (the per-instance value) is accepted, while
+    the account-level value is rejected (the instance env override works); the Cloudflare `origin_ip` equals the
+    Vast public IP (NAT would be reported before any relaxing); 11434 is closed; the Cloudflare
     timeout and the longest real calls are measured; the controller's log copy holds only `ollama.log` (never the
     Caddy or boot logs); watchdog: (a) with the VM heartbeats paused, nothing in the image calls Ollama's `/api/*`
     on 127.0.0.1 by itself, (b) one run with a short `PRUEFSTAND_WATCHDOG_IDLE_S` shows `CONTAINER_API_KEY` can
     destroy the instance, (c) the log path `/var/log/ollama.log` and the GIN line format match `onstart.sh`.
     The controller enforces a boot timeout, because a refused loader starts no watchdog.
+
+11. **Data on rented hosts** (owner decision 2026-12-10, D1513 in its own PR): any host passing the filters;
+    synthetic private docs, canaries and held-out data may be processed there, real data never. `LLMPolicy` treats
+    the instance as local provider `ollama` (reached only through the VM forwarder and the `llm-proxy`). The tunnel
+    token is rotated at once after any blacklisted or suspicious host, and the tunnel token and the canaries are
+    rotated at the end of the project.
 
 ## Alternatives considered
 
@@ -92,6 +108,8 @@ on every route, and idle instances are destroyed after 10 minutes.
 | Stop instead of destroy between blocks | A stopped instance still bills storage and may not restart on the same host; destroy + re-pull is cheaper at 13 h |
 | `OPEN_BUTTON_TOKEN` as the bearer | Generated by Vast, cannot be set (HTTP 400); `WEB_PASSWORD` can |
 | Token in the template | A private template is usable by anyone with its URL; account variables are not visible there |
+| One account-level `WEB_PASSWORD` for all instances | A host that reads it keeps a credential valid on every later instance; per-instance values die with the instance |
+| Rogue-connector check by a nonce on an unauthenticated path | Caddy proxies its no-auth paths to Ollama, so it needs a shim in the data path; probabilistic; the CF API check is deterministic |
 | Reach the instance by its public IP | Changes per instance and needs per-host firewalling; the tunnel gives one stable hostname |
 | Streaming to dodge the Cloudflare timeout | Cloudflare buffers Ollama's NDJSON stream, so it does not help |
 | Two Ollama servers pinned by `CUDA_VISIBLE_DEVICES` | Only if the first instance shows wrong placement (needs an amendment) |
