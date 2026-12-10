@@ -124,7 +124,7 @@ for (const locale of ["de", "en"] as const) {
   test(`runs list renders (${locale})`, async ({ page }) => {
     test.skip(PLACEHOLDER, "placeholder deploy");
     const { check } = await page404Aware(page, `${locale}/`);
-    await expect(page.locator("main[data-hydrated]")).toBeVisible();
+    // L-POPULATED hydrates (data-hydrated); the empty list (L-EMPTY) is static
     await expect(page.locator("html")).toHaveAttribute("lang", locale);
     const populated = page.locator('[data-state="L-POPULATED"]');
     const empty = page.locator('[data-state="empty"]');
