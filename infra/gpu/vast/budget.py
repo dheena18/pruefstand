@@ -46,12 +46,13 @@ class Step:
 
 @dataclass(frozen=True)
 class Block:
-    """One instance's worth of work."""
+    """One instance's worth of work; ``pull_gb`` overrides the budget default (e.g. a bake-off)."""
 
     block_id: int
     name: str
     approved: bool
     steps: tuple[Step, ...]
+    pull_gb: float | None = None
 
     @property
     def minutes(self) -> int:
@@ -72,6 +73,10 @@ class Queue:
             if blk.block_id == block_id:
                 return blk
         raise KeyError(block_id)
+
+    def pull_gb(self, block: Block) -> float:
+        """GB the block's instance pulls (the block's own figure, else the default)."""
+        return block.pull_gb if block.pull_gb is not None else self.budget.pull_gb
 
     def runnable(self, done: frozenset[int]) -> list[Block]:
         """Approved blocks not yet done, in order."""
@@ -100,7 +105,7 @@ def _budget(raw: object) -> Budget:
 
 
 def _block(raw: object) -> Block:
-    b = _exact(raw, {"id", "name", "approved", "steps"}, set(), "block")
+    b = _exact(raw, {"id", "name", "approved", "steps"}, {"pull_gb"}, "block")
     steps = []
     for raw_step in b["steps"] or []:
         s = _exact(raw_step, {"name", "min"}, {"note"}, f"block {b['id']} step")
@@ -108,7 +113,8 @@ def _block(raw: object) -> Block:
     if not steps or not isinstance(b["approved"], bool):
         msg = f"block {b['id']}: needs steps and a boolean approved"
         raise BudgetError(msg)
-    return Block(int(b["id"]), str(b["name"]), b["approved"], tuple(steps))
+    pull = float(b["pull_gb"]) if "pull_gb" in b else None
+    return Block(int(b["id"]), str(b["name"]), b["approved"], tuple(steps), pull)
 
 
 def load_queue(path: Path = QUEUE_FILE) -> Queue:

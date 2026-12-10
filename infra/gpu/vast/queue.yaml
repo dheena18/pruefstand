@@ -12,6 +12,7 @@ blocks:
   - id: 1
     name: bring-up
     approved: true
+    pull_gb: 66        # bake-off: UD-Q4 17.5 + UD-Q5 20.8 + bartowski Q4 18.4 + judge 8.2 + bge-m3 1.2
     steps:
       - {name: create, min: 10}
       - {name: first-instance-proofs, min: 15, note: "auth on both routes, 11434 closed, 100 s measurement, watchdog, digests"}
@@ -22,15 +23,14 @@ blocks:
   - id: 2
     name: first-gate
     approved: true
-    steps:
+    steps:   # D1523: J4 is the block's only GPU run; gated lock PRs merge without one
       - {name: create, min: 10}
-      - {name: main-baseline, min: 44}
-      - {name: gated-pr-268, min: 44, note: "#268"}
-      - {name: uv-lock-pr, min: 44, note: "one combined uv.lock PR: #267 + #274 (owner correction 6)"}
+      - {name: j4-main-baseline, min: 44, note: "PR-tier run of main's image (150-case subset) + baseline promote --ref main"}
       - {name: idle, min: 10}
   - id: 3
     name: m4
-    approved: false   # owner approves after blocks 1-2, with the measured rates (correction 5)
+    approved: false   # owner approves after blocks 1-2, with the measured rates (correction 5); sums to 392
+                      # (the plan's "about 423" does not add up from its own items; D1511)
     steps:
       - {name: create, min: 10}
       - {name: t6.3-minimal, min: 240}

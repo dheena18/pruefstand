@@ -16,6 +16,10 @@ from vast.http_json import Transport
 
 ISSUE_TITLE = "GPU controller"
 _RULES = (
+    (
+        re.compile(r"\b(\w*(?:password|passwd|token|secret|key))(\s*[=:]\s*)\S+", re.IGNORECASE),
+        r"\1\2[redacted]",
+    ),
     (re.compile(r"https?://\S+"), "[url]"),
     (re.compile(r"Bearer\s+\S+", re.IGNORECASE), "Bearer [token]"),
     (re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"), "[addr]"),

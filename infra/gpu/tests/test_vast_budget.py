@@ -33,13 +33,18 @@ def test_block_1_includes_t47b_because_no_v1_dataset_exists(queue: Queue) -> Non
     assert block.approved
 
 
-def test_block_2_has_no_275_and_block_3_needs_approval(queue: Queue) -> None:
-    text = " ".join(s.name + " " + s.note for s in queue.block(2).steps)
-    assert "#275" not in text
-    assert "#267" in text
-    assert "#274" in text
+def test_block_2_is_create_j4_idle_only_and_block_3_needs_approval(queue: Queue) -> None:
+    # D1523: the main baseline (J4) is block 2's only GPU run; the lock PRs get none
+    assert [s.name for s in queue.block(2).steps] == ["create", "j4-main-baseline", "idle"]
+    assert queue.block(2).minutes == 64
     assert queue.block(2).approved
     assert not queue.block(3).approved
+
+
+def test_block_1_pulls_all_three_bake_off_generators(queue: Queue) -> None:
+    # UD-Q4 17.5 + UD-Q5 20.8 + bartowski Q4 18.4 + judge 8.2 + bge-m3 1.2 = 66.0 GB
+    assert queue.pull_gb(queue.block(1)) == 66
+    assert queue.pull_gb(queue.block(2)) == queue.budget.pull_gb == 27
 
 
 def test_the_floor_is_checked_in_eur_after_the_estimate(queue: Queue) -> None:
