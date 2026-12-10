@@ -1,0 +1,14 @@
+# Block 2, first gate (Vast plan §5 as corrected on 2026-12-10): the `main` baseline and J4, the only gate run of
+# the block. Rehearsed on the CPU stand-in by rehearse.py (D1522). Both runs go through the orchestrator on the
+# runner, so they wait for the PRs it needs; until then only the stand-in itself is checked.
+block: 2
+title: first gate
+estimate_min: 98           # create 10, main baseline 44, J4 44 (the 10 min idle before destroy comes on top)
+steps:
+  - name: standin-complete
+    run: [bash, infra/gpu/standin/standin.sh, status]
+    timeout_min: 2
+  - name: main-baseline
+    needs: "#258 and #259 (orchestrator: llm-proxy per attempt, shared index) on the runner, then promote-poll"
+  - name: j4-gate-run
+    needs: "#258 and #259 on the runner, then a gate-executor dispatch of the J4 PR"
