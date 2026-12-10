@@ -195,6 +195,29 @@ def test_an_asset_url_outside_the_release_downloads_is_never_fetched(github: Loc
     assert _paths(github) == [LATEST]
 
 
+def test_image_digests_for_another_tag_is_refused(github: LocalGitHub) -> None:
+    github.set_asset("image-digests.json", {"tag": "v0.0.9", "rag-demo": DIGEST})
+    release, note = _resolve(github)
+    assert release is None
+    assert "image-digests.json is for 'v0.0.9'" in note
+
+
+def test_an_asset_url_of_another_repo_is_never_fetched(github: LocalGitHub) -> None:
+    """An off-origin release download without ``/actions/``: only the prefix check refuses it."""
+    other = f"{github.downloads}/other/repo/releases/download/v0.1.0/demo-ready.json"
+    github.bodies["/dl/other/repo/releases/download/v0.1.0/demo-ready.json"] = json.dumps(
+        {"tag": "v0.1.0", "digest": DIGEST}
+    ).encode()
+    text = json.dumps(github.release()).replace(
+        f"{github.downloads}/{REPO}/releases/download/v0.1.0/demo-ready.json", other
+    )
+    github.set_release(json.loads(text))
+    got, note = _resolve(github)
+    assert got is None
+    assert "not a release download URL" in note
+    assert _paths(github) == [LATEST]
+
+
 def test_a_non_json_answer_is_nothing_to_deploy(github: LocalGitHub) -> None:
     github.bodies[LATEST] = b"<html>"
     release, note = _resolve(github)

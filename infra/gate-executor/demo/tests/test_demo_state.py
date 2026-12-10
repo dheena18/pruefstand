@@ -10,9 +10,12 @@ from demo_state import (
     StateError,
     active_pin,
     choose,
+    clear_disabled,
     deployed,
+    is_disabled,
     pin_previous,
     record,
+    set_disabled,
     unpin,
 )
 from resolve_demo_ready import Outcome, Release
@@ -102,3 +105,30 @@ def test_choose_skips_the_deployed_digest_and_nothing_to_deploy() -> None:
     nothing = choose(Outcome(None, "no release yet (404)"), None, A)
     assert (nothing.action, nothing.release, nothing.note) == ("none", None, "no release yet (404)")
     assert choose(Outcome(B, "ok"), None, None).action == "deploy"
+
+
+def test_the_kill_switch_is_recorded_in_the_state_dir_and_survives_until_enable(
+    tmp_path: Path,
+) -> None:
+    assert is_disabled(tmp_path) is False
+    set_disabled(tmp_path, NOW)
+    assert is_disabled(tmp_path) is True
+    assert json.loads((tmp_path / "disabled.json").read_text(encoding="utf-8")) == {
+        "since": NOW.isoformat()
+    }
+    assert clear_disabled(tmp_path) is True
+    assert is_disabled(tmp_path) is False
+    assert clear_disabled(tmp_path) is False
+
+
+def test_a_malformed_kill_switch_file_counts_as_disabled(tmp_path: Path) -> None:
+    """Fail closed: a damaged flag never re-enables the public demo."""
+    (tmp_path / "disabled.json").write_text("{not json", encoding="utf-8")
+    assert is_disabled(tmp_path) is True
+
+
+def test_choose_deploys_nothing_while_the_demo_is_disabled() -> None:
+    for pin in (None, B):
+        decision = choose(Outcome(C, "ok"), pin, A, disabled=True)
+        assert (decision.action, decision.release) == ("none", None)
+        assert "disabled" in decision.note

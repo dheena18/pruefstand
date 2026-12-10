@@ -111,3 +111,22 @@ def test_notes_stay_on_one_line(tmp_path: Path, capsys: pytest.CaptureFixture[st
     (tmp_path / "deployed.json").write_text(json.dumps({"current": None, "history": []}))
     assert _cli(_resolve(tmp_path)) == 0
     assert all("=" in line for line in capsys.readouterr().out.splitlines())
+
+
+def test_disable_holds_every_deploy_until_enable(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The kill switch lives in the state dir, so a recreate can re-apply it (D1402)."""
+    state = str(tmp_path)
+    assert _cli(["disable", "--state-dir", state]) == 0
+    assert _out(capsys) == {"disabled": "true", "note": "demo disabled (kill switch recorded)"}
+    assert _cli(["status", "--state-dir", state]) == 0
+    assert _out(capsys) == {"disabled": "true"}
+    assert _cli(_resolve(tmp_path)) == 0
+    out = _out(capsys)
+    assert (out["action"], out["digest"], out["disabled"]) == ("none", "", "true")
+    assert _cli(["enable", "--state-dir", state]) == 0
+    assert _out(capsys) == {"disabled": "false", "note": "demo enabled (kill switch removed)"}
+    assert _cli(_resolve(tmp_path)) == 0
+    out = _out(capsys)
+    assert (out["action"], out["digest"], out["disabled"]) == ("deploy", DIGEST, "false")
