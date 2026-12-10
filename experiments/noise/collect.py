@@ -1,5 +1,9 @@
 """Turn the block-3 cut's run directories into the T6.3 results (D1524).
 
+A planned run without a run directory (blocked, failed, not run) is printed as
+"planned pair <label> missing: <status>: <detail>" and listed in ``results/noise/notes.md``
+next to ``sigma.csv`` and ``mde.csv``.
+
 Usage::
 
     uv run python experiments/noise/collect.py \
@@ -95,6 +99,30 @@ def loader(run_dirs: Mapping[str, str]) -> Loader:
     return load
 
 
+def missing(rows: Sequence[Mapping[str, object]]) -> list[str]:
+    """One line per planned run of the cut without a run directory (blocked, failed, not run)."""
+    by_label = {str(r["label"]): r for r in rows}
+    planned = [run.label for run in build_cut()]  # blocked runs included
+    lines = []
+    for label in planned:
+        row = by_label.get(label)
+        if row is None or not row.get("run_dir"):
+            status = "not run" if row is None else f"{row.get('status')}: {row.get('detail')}"
+            lines.append(f"planned pair {label} missing: {status}")
+    return lines
+
+
+def write_notes(path: Path, lines: Sequence[str]) -> None:
+    """``notes.md`` next to ``sigma.csv`` / ``mde.csv``: the planned pairs they lack."""
+    body = "\n".join(f"- {line}" for line in lines) if lines else "- none"
+    text = (
+        "# Noise study notes (block-3 cut, D1524)\n\n"
+        "Planned pairs missing from `sigma.csv` and `mde.csv`:\n\n" + body + "\n"
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
 def collect(
     cut: Path,
     noop: Sequence[tuple[str, Path, Path]],
@@ -107,7 +135,15 @@ def collect(
     rows = json.loads((cut / "cut.json").read_text(encoding="utf-8"))
     dirs = {r["label"]: r["run_dir"] for r in rows if r["run_dir"]}
     load = load or loader(dirs)
-    found = [p for p in pairs(build_cut(), noop) if p.arm == "noop" or p.candidate in dirs]
+    gaps = missing(rows)
+    for line in gaps:
+        print(line)
+    write_notes(results / "notes.md", gaps)
+    found = [
+        p
+        for p in pairs(build_cut(), noop)
+        if p.arm == "noop" or {p.base, p.candidate} <= dirs.keys()
+    ]
     diffs = diffs_of(found, load)
     write_sigma(results / "sigma.csv", diffs)
     write_mde(results / "mde.csv", mde_rows(diffs, load_config(REPO / "pruefstand.yaml").gate,

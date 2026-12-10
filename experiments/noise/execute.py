@@ -119,18 +119,21 @@ def latest_run(runs: Path) -> tuple[Path, dict[str, object]] | None:
     return path, data
 
 
-Kind = Literal["ok", "infra", "failed"]
+Kind = Literal["ok", "infra", "crashed", "failed"]
+RETRY: frozenset[str] = frozenset({"infra", "crashed"})
 
 
 def classify(run: CutRun, manifest: Mapping[str, object]) -> Kind:
-    """How a run ended: ``infra`` (discard, repeat), ``ok`` or ``failed``.
+    """How a run ended.
 
-    ``infra``: aborted with ``infra_error``; ``ok``: completed, or any other end of a cause-switch
-    run (``errors`` is meant to stop on candidate errors); else failed.
+    ``infra``: aborted with ``infra_error`` (Y5.2); ``crashed``: aborted without one; ``ok``:
+    completed, or a cause-switch run stopped by its budget (``errors`` records candidate errors
+    and completes); else ``failed``. ``infra`` and ``crashed`` runs are discarded and repeated once.
     """
-    if manifest.get("stop_reason") == "aborted" and manifest.get("infra_error"):
-        return "infra"
-    if manifest.get("complete") is True or run.arm == "switch":
+    stop = manifest.get("stop_reason")
+    if stop == "aborted":
+        return "infra" if manifest.get("infra_error") else "crashed"
+    if manifest.get("complete") is True or (run.arm == "switch" and stop == "budget_exceeded"):
         return "ok"
     return "failed"
 
@@ -177,20 +180,20 @@ class Runner:
             server.stop()
         found = latest_run(work / "runs")
         if found is None:
-            return "failed", f"pruefstand run exited {code} without run.json", None
+            return "crashed", f"pruefstand run exited {code} without run.json", None
         path, manifest = found
         detail = manifest.get("infra_error") or f"exit {code}, {manifest.get('stop_reason')}"
         return classify(run, manifest), str(detail), path
 
     def _discard(self, run: CutRun, path: Path | None) -> None:
-        """Move an infra-aborted run aside: it never enters a sigma_d (Y5.2)."""
+        """Move an aborted run aside: it never enters a sigma_d (Y5.2)."""
         if path is not None:
             target = self.out / "discarded" / f"{run.label}-{path.name}"
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(path), str(target))
 
     def execute(self, run: CutRun) -> Outcome:
-        """One run of the cut: blocked, already done, or attempted (an infra abort once more)."""
+        """One run of the cut: blocked, already done, or attempted (an abort or crash once more)."""
         start = self.clock()
         if run.blocked is not None:
             return Outcome(run.label, "blocked", run.blocked, 0.0)
@@ -198,13 +201,13 @@ class Runner:
         if done is not None and classify(run, done[1]) == "ok":
             return Outcome(run.label, "done", "finished earlier", 0.0, str(done[0]))
         kind, detail, path = self.attempt(run)
-        if kind == "infra":
+        if kind in RETRY:
             self._discard(run, path)
             kind, detail, path = self.attempt(run)
-            if kind == "infra":
+            if kind in RETRY:
                 self._discard(run, path)
-        status: Status = "ok" if kind == "ok" else "failed"  # two infra aborts: failed
-        where = None if path is None or kind == "infra" else str(path)
+        status: Status = "ok" if kind == "ok" else "failed"  # two aborts or crashes: failed
+        where = None if path is None or kind in RETRY else str(path)
         return Outcome(run.label, status, detail, self.clock() - start, where)
 
 

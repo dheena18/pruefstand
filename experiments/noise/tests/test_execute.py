@@ -25,6 +25,7 @@ from noise.noop import REPO
 COMPLETE = {"complete": True, "stop_reason": "completed", "infra_error": None}
 INFRA = {"complete": False, "stop_reason": "aborted", "infra_error": "tunnel_lost: reset"}
 BUDGET = {"complete": False, "stop_reason": "budget_exceeded", "infra_error": None}
+CRASH = {"complete": False, "stop_reason": "aborted", "infra_error": None}
 
 
 class Stopped:
@@ -163,6 +164,24 @@ def test_only_switch_runs_may_end_incomplete() -> None:
     assert classify(cut()["switch-errors"], BUDGET) == "ok"
     assert classify(cut()["ref"], BUDGET) == "failed"
     assert classify(cut()["switch-errors"], INFRA) == "infra"
+    assert classify(cut()["switch-errors"], CRASH) == "crashed"
+
+
+def test_a_crashed_switch_run_is_repeated_once_then_failed(tmp_path: Path) -> None:
+    shell = RecordingShell([CRASH, COMPLETE])
+    outcome = runner(shell, tmp_path).execute(cut()["switch-errors"])
+    assert outcome.status == "ok"
+    assert [p.name for p in (tmp_path / "discarded").iterdir()] == ["switch-errors-run-1"]
+    failed = runner(RecordingShell([CRASH, CRASH]), tmp_path / "b").execute(cut()["switch-errors"])
+    assert failed.status == "failed"
+    assert failed.run_dir is None
+
+
+def test_a_crashed_run_is_not_taken_as_done_on_a_rerun(tmp_path: Path) -> None:
+    run = runner(RecordingShell([CRASH, CRASH]), tmp_path)
+    assert run.execute(cut()["switch-language"]).status == "failed"
+    again = runner(RecordingShell([COMPLETE]), tmp_path).execute(cut()["switch-language"])
+    assert again.status == "ok"
 
 
 def test_the_cli_refuses_without_the_lock_and_dry_runs_offline(

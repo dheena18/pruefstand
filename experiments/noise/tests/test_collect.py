@@ -56,7 +56,8 @@ def test_collect_writes_the_results_and_checks_the_runs(
     }
     labels = ["ref", "churn-temp03-1", "churn-temp03-2", "repeat-production-1", "switch-language"]
     rows: list[dict[str, str | None]] = [{"label": k, "run_dir": f"/runs/{k}"} for k in labels]
-    rows.append({"label": "churn-quant_swap-1", "run_dir": None})
+    rows.append({"label": "churn-quant_swap-1", "run_dir": None, "status": "blocked",
+                 "detail": "mutation N09 is pending"})  # fmt: skip
     (tmp_path / "cut.json").write_text(json.dumps(rows), encoding="utf-8")
 
     def load(key: str) -> RunResults:
@@ -72,6 +73,10 @@ def test_collect_writes_the_results_and_checks_the_runs(
     out = capsys.readouterr()
     assert code == 0, out.err
     assert "4 pairs" in out.out
+    assert "planned pair churn-quant_swap-1 missing: blocked: mutation N09 is pending" in out.out
+    assert "planned pair switch-errors missing: not run" in out.out
+    notes = (tmp_path / "results/notes.md").read_text(encoding="utf-8")
+    assert "- planned pair churn-quant_swap-1 missing: blocked: mutation N09 is pending" in notes
     mde = pl.read_csv(tmp_path / "results/mde.csv")
     assert mde["sigma_d_noop"].null_count() < mde.height
     assert (tmp_path / "results/sigma.csv").is_file()
