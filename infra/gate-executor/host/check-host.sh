@@ -3,7 +3,9 @@
 # Prints CSV rows `check,OK|FAIL,detail`; exit 0 when every row is OK, 1 otherwise. Changes nothing.
 # Env: OWNER_USER (the owner login, the only other member of group docker), PRUEFSTAND_DATA_ROOT
 #      (default /mnt/pruefstand), CLUSTER_SSH_HOST (default cairo-s101lp), LOCK_DIR (default /var/lib/pruefstand),
-#      MIN_FREE_GB (default 20).
+#      MIN_FREE_GB (default 20), PRUEFSTAND_GPU_STATE (default $PRUEFSTAND_DATA_ROOT/gpu/controller.json).
+# D1521: the GPU is on demand. Row `gpu` reports the controller state (ADR-0022); while the GPU is offline the
+# model-endpoint rows (tunnel, tunnel-binds) read `skipped: gpu offline` instead of failing.
 set -uo pipefail
 
 fails=0
@@ -43,6 +45,34 @@ docker0_gateway() { ip -4 addr show docker0 | grep -q 'inet 172\.17\.0\.1/'; }
 proxy_egress() {
   [ "$(docker network inspect proxy-egress --format '{{(index .IPAM.Config 0).Subnet}}')" = 10.231.0.0/24 ]
 }
+gpu_state="${PRUEFSTAND_GPU_STATE:-$data_root/gpu/controller.json}"
+# Same rule as gate_orchestrator.gpu_state: online = READY or RUNNING and updated <= 10 min ago; a state is quoted
+# only when it matches ^[A-Z][A-Z_]{0,31}$ (the detail may be published); offsets Z, +HH:MM, +HHMM and +HH.
+gpu_detail() {
+  [ -f "$gpu_state" ] || { echo "gpu offline (no controller state)"; return; }
+  local state stamp ts now
+  if ! state="$(jq -er '.state | strings' "$gpu_state" 2>/dev/null)" \
+    || ! stamp="$(jq -er '.updated_at | strings' "$gpu_state" 2>/dev/null)"; then
+    echo "gpu offline (unreadable controller state)"; return
+  fi
+  case "$stamp" in *Z | *[+-][0-9][0-9] | *[+-][0-9][0-9]:[0-9][0-9] | *[+-][0-9][0-9][0-9][0-9]) ;; *) stamp="" ;; esac
+  ts="$(date -d "$stamp" +%s 2>/dev/null)" || ts=""
+  now="$(date +%s)"
+  if [ -z "$stamp" ] || [ -z "$ts" ] || [ "$ts" -gt $((now + 60)) ]; then
+    echo "gpu offline (unreadable controller state)"
+  elif [ $((now - ts)) -gt 600 ]; then
+    echo "gpu offline (controller state $(((now - ts) / 60)) min old)"
+  elif ! [[ "$state" =~ ^[A-Z][A-Z_]{0,31}$ ]]; then
+    echo "gpu offline (controller state unknown)"
+  elif [ "$state" = READY ] || [ "$state" = RUNNING ]; then
+    echo "gpu online ($state)"
+  else
+    echo "gpu offline (controller $state)"
+  fi
+}
+endpoint_check() {  # name detail fn: skipped while the GPU is offline
+  case "$gpu" in "gpu online"*) check "$@" ;; *) row "$1" OK "skipped: gpu offline" ;; esac
+}
 tunnel_binds_only_expected() {
   local addrs
   addrs="$(ss -ltnH 'sport = :11434' | awk '{print $4}' | sed 's/:11434$//' | sort -u | paste -sd, -)"
@@ -54,11 +84,13 @@ check docker-group "pruefstand is in group docker" in_docker_group
 check docker-members "group docker = pruefstand + ${owner:-<OWNER_USER unset>}" docker_members_exact
 check gpu-lock "$lock_dir/gpu.lock writable; mode 660; group pruefstand" lock_ok
 check units "pruefstand-tunnel and pruefstand-runner active" units_active
-check tunnel "127.0.0.1:11434/api/tags answers" tunnel_answers
+gpu="$(gpu_detail)"
+row gpu OK "$gpu"
+endpoint_check tunnel "127.0.0.1:11434/api/tags answers" tunnel_answers
 check data-root "$data_root writable; >= ${min_gb} GB free (ADR-0019)" data_root_ok
 check cluster-ssh "BatchMode ssh to the cluster with the pruefstand key" cluster_ssh
 check docker0 "172.17.0.1 on docker0" docker0_gateway
 check proxy-egress "network proxy-egress has subnet 10.231.0.0/24" proxy_egress
-check tunnel-binds "port 11434 listens on 127.0.0.1 and 172.17.0.1 only" tunnel_binds_only_expected
+endpoint_check tunnel-binds "port 11434 listens on 127.0.0.1 and 172.17.0.1 only" tunnel_binds_only_expected
 
 [ "$fails" -eq 0 ]

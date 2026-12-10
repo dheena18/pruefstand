@@ -29,5 +29,6 @@ def backup_check(args: argparse.Namespace) -> int:
             handle.write(text)
     sys.stdout.write(text)
     path = heartbeat_store.payload_path(os.environ)
-    heartbeat_store.update(path, {"laptop_backup_age_days": f"{age:g}"}, now)
+    changes = {"laptop_backup_age_days": f"{age:g}"}
+    heartbeat_store.update(path, changes, now)
     return 0

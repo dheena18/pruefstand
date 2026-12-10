@@ -14,7 +14,15 @@ from gate_orchestrator.window import updates_last_nightly_at
 
 HEALTH_FIELDS = ("tunnel_ok", "ollama_gpu0_ok", "ollama_gpu1_ok", "data_root_ok")
 NIGHTLY_STATUSES = frozenset(
-    {"ok", "failed", "aborted: window_exceeded", "skipped: maintenance", "skipped: runner busy"}
+    {
+        "ok",
+        "failed",
+        "aborted: window_exceeded",
+        "skipped: maintenance",
+        "skipped: runner busy",
+        "skipped: gpu offline",  # D1521: the on-demand GPU instance is not up
+        "skipped: nightly disabled",  # D1521: nightlies unfunded (PRUEFSTAND_NIGHTLY)
+    }
 )
 
 

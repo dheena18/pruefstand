@@ -79,8 +79,19 @@ def test_update_merges_into_the_last_payload(tmp_path: Path) -> None:
     path = tmp_path / "state" / "heartbeat.json"
     path.parent.mkdir()
     path.write_text(json.dumps({"tunnel_ok": "true", "ts": "old"}), encoding="utf-8")
-    payload = heartbeat_store.update(path, {"laptop_backup_age_days": "3"}, NOW, _recorder(pushed))
-    assert payload == {"tunnel_ok": "true", "laptop_backup_age_days": "3", "ts": NOW.isoformat()}
+    env = {"PRUEFSTAND_GPU_STATE": str(tmp_path / "none.json")}
+    changes = {"laptop_backup_age_days": "3", "gpu_online": "true"}
+    payload = heartbeat_store.update(path, changes, NOW, _recorder(pushed), env=env)
+    # D1521, Opus #300 blocker 1: each update carries a fresh GPU reading; changes cannot override
+    assert payload == {
+        "tunnel_ok": "true",
+        "laptop_backup_age_days": "3",
+        "gpu_online": "false",
+        "gpu_state": "gpu offline (no controller state)",
+        "gpu_checked_at": NOW.isoformat(),
+        "gpu_controller_stale": "false",
+        "ts": NOW.isoformat(),
+    }
     assert pushed == [payload]
     assert json.loads(path.read_text(encoding="utf-8")) == payload
 
