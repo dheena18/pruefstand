@@ -33,6 +33,12 @@ SYNTHETIC_TOKEN = "synthetic-test-value"  # noqa: S105
 def test_follows_the_stack_when_nothing_is_forced() -> None:
     assert requested_judge_mode(stack="live", env={}, has_models_token=True) == "skipped"
     assert requested_judge_mode(stack="a40", env={}, has_models_token=False) == "local"
+    assert requested_judge_mode(stack="vast", env={}, has_models_token=False) == "local"
+
+
+@pytest.mark.parametrize("stack", ["live", "a40", "vast"])
+def test_every_stack_value_resolves(stack: str) -> None:
+    assert resolve_stack({"PRUEFSTAND_STACK": stack}) == stack
 
 
 def test_tier_one_without_a_models_token_is_skipped() -> None:

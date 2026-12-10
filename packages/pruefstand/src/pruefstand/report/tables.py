@@ -9,9 +9,9 @@ from enum import StrEnum
 from typing import Literal
 
 from pruefstand.core.models.gate import SliceDecision
+from pruefstand.core.models.run import Stack
 
 Source = Literal["decisions", "absolute_checks", "notable_slices"]
-Stack = Literal["live", "a40"]
 NO_REASON = "–"
 
 

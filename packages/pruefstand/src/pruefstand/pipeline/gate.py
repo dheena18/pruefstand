@@ -12,7 +12,7 @@ from pruefstand.core.errors import GateInputError
 from pruefstand.core.hashing import stable_hash
 from pruefstand.core.logging import get_logger
 from pruefstand.core.models.gate import GateReport
-from pruefstand.core.models.run import RunManifest, RunResults
+from pruefstand.core.models.run import RunManifest, RunResults, is_tier2
 from pruefstand.core.protocols import BaselineStore
 from pruefstand.gate.hard_fail import find_hard_fails
 from pruefstand.gate.policy import evaluate_gate
@@ -139,10 +139,12 @@ def _without_baseline(candidate: RunResults, policy: GatePolicy) -> GateReport:
 def _require_same_stack(base: RunResults | None, cand: RunResults) -> None:
     """Tier 1 and tier 2 results are never compared (the stack is not part of the fingerprint).
 
+    The two tier-2 stacks (``a40``, ``vast``) compare with each other (D1528).
+
     Raises:
-        GateInputError: The two runs ran on different stacks.
+        GateInputError: One run is tier 1 and the other tier 2.
     """
-    if base is not None and base.manifest.stack != cand.manifest.stack:
+    if base is not None and is_tier2(base.manifest.stack) != is_tier2(cand.manifest.stack):
         msg = (
             f"the baseline ran on stack {base.manifest.stack!r}, the candidate on "
             f"{cand.manifest.stack!r}: tier 1 and tier 2 results are never compared"

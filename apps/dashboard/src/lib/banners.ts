@@ -1,6 +1,7 @@
 import type { GateReport, RunManifest } from "@/lib/types";
 
 import { t, type Locale } from "./i18n";
+import { isTier2 } from "./tables";
 
 /** The banner zone of the run summary (ui-spec §4.2), in table order. */
 
@@ -39,7 +40,7 @@ export function summaryBanners({ locale, run, gate, baselineInIndex }: BannerInp
   }
   if (gate?.no_baseline === true) add("S-NO-BASELINE", "error", "banner.no_baseline");
   if (run.judge_mode === "skipped") add("S-JUDGE-SKIPPED", "info", "banner.judge_skipped");
-  if (run.judge_fallback === true && run.stack === "a40")
+  if (run.judge_fallback === true && isTier2(run.stack))
     add("S-JUDGE-FALLBACK", "warn", "banner.judge_fallback");
   if (run.judge_degraded === true) add("S-JUDGE-DEGRADED", "warn", "banner.judge_degraded");
   if (run.judge_drift === true) add("S-JUDGE-DRIFT", "warn", "banner.judge_drift");

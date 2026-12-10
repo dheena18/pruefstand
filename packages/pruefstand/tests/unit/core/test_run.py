@@ -8,11 +8,13 @@ from pydantic import ValidationError
 from pruefstand.core.enums import Category, Difficulty, Lang, Split
 from pruefstand.core.models.metric import MetricStatus, MetricValue
 from pruefstand.core.models.run import (
+    TIER2_STACKS,
     CostSummary,
     RunArtifacts,
     RunManifest,
     RunResults,
     ScoredCase,
+    is_tier2,
 )
 from pruefstand.core.models.target import CaseRecord
 from pruefstand.core.models.testcase import TestCase
@@ -172,3 +174,15 @@ def test_run_artifacts_round_trip() -> None:
     artifacts = RunArtifacts(results=results, root=Path("runs/run-1"))
     assert RunArtifacts.model_validate_json(artifacts.model_dump_json()) == artifacts
     assert artifacts.root == Path("runs/run-1")
+
+
+@pytest.mark.parametrize("stack", ["live", "a40", "vast"])
+def test_every_stack_value_is_accepted(stack: str) -> None:
+    assert manifest(stack=stack).stack == stack
+
+
+def test_tier2_is_every_stack_but_live() -> None:
+    assert frozenset({"a40", "vast"}) == TIER2_STACKS  # a40: old runs; vast: ADR-0022 instances
+    assert is_tier2("vast")
+    assert is_tier2("a40")
+    assert not is_tier2("live")

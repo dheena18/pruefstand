@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 from pruefstand.core.config.gate import GatePolicy
 from pruefstand.core.enums import GateStatus
 from pruefstand.core.models.gate import HardFailFinding
+from pruefstand.core.models.run import Stack
 
 STATEMENT = (
     "This record supports documentation for accuracy, robustness and record-keeping. "
@@ -96,7 +97,7 @@ class EvidenceRecord(BaseModel):
     corpus_version: str | None
     splits: tuple[str, ...]
     n_cases: int
-    stack: Literal["live", "a40"]
+    stack: Stack
     workload: Literal["pr", "nightly", "bench"]
     eval_fingerprint: str
     target_fingerprint: str

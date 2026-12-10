@@ -47,9 +47,11 @@ describe("TierBadge", () => {
       <>
         <TierBadge stack="live" locale="en" />
         <TierBadge stack="a40" locale="de" />
+        <TierBadge stack="vast" locale="en" />
       </>,
     );
     expect(screen.getByText("Tier 1")).toBeInTheDocument();
     expect(screen.getByText("Stufe 2")).toBeInTheDocument();
+    expect(screen.getByText("Tier 2")).toBeInTheDocument(); // vast: the on-demand instances (D1528)
   });
 });

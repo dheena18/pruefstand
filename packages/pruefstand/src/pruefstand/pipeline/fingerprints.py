@@ -104,7 +104,7 @@ def judge_facts(
 
     Args:
         cfg: The run configuration.
-        stack: ``live`` or ``a40``.
+        stack: ``live``, ``a40`` or ``vast``.
         tier: ``pr``, ``nightly`` or ``bench``; the nightly judge is used for ``nightly``.
         serving: Serving info of the judges by metric; default ``judge_serving`` of the catalogue.
         epoch: Calibration epoch; default is read from the calibration file.

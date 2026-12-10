@@ -1,4 +1,4 @@
-import type { SliceDecision } from "@/lib/types";
+import type { RunManifest, SliceDecision } from "@/lib/types";
 
 /** The two fields of a decision (or a `DashboardSliceRow`) that decide its table and block. */
 export type Classified = Pick<SliceDecision, "gated" | "informational_reason">;
@@ -10,7 +10,11 @@ export type Classified = Pick<SliceDecision, "gated" | "informational_reason">;
  */
 
 export type Source = "decisions" | "absolute_checks" | "notable_slices";
-export type Stack = "live" | "a40";
+/** `live` is tier 1; `a40` (old cluster runs) and `vast` (on-demand instances) are tier 2 (D1528). */
+export type Stack = RunManifest["stack"];
+
+/** Every stack but `live` is tier 2. */
+export const isTier2 = (stack: Stack): boolean => stack !== "live";
 export type Table = "gated" | "informational" | "notable";
 export type Block = "G" | "A" | "C" | "R" | "J" | "I" | "N";
 

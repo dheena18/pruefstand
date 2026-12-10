@@ -95,6 +95,14 @@ describe("RunMetaBlock", () => {
     expect(container.querySelector("dd .mono")).toHaveTextContent("20260101T000000-abcdef");
     expect(container.querySelector("dd:nth-of-type(1) a")).toBeNull();
   });
+  it("tier 2 on the vast stack shows GPU-s too (D1528)", async () => {
+    const ctx = await ctxOf(IDS.tier1);
+    const run = { ...ctx.run, stack: "vast" as const, cost: { ...ctx.run.cost, gpu_seconds: 2100 } };
+    const { container } = render(
+      <RunMetaBlock locale="de" run={run} baselineRunId={null} baseline={null} githubUrl="" />,
+    );
+    expect(container).toHaveTextContent("~2.100 GPU-s");
+  });
   it("tier 2: GPU-s shown, judges listed, nightly block and tokens sum", async () => {
     const ctx = await ctxOf(IDS.tier1);
     const run = {

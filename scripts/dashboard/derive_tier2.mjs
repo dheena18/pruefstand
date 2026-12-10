@@ -1,7 +1,7 @@
 // Tier-2 fixtures of ui-spec §14.1 (T8.3): F-PASS, F-WARN, F-FAIL, D-T2-HARD-FAIL and the four D-JUDGE-FLAGS runs.
 // The real tier-2 runs live in the private-by-token repo `pruefstand-dashboard-data`, which the VM cannot read, so
 // these are SYNTHETIC: each is a clone of a real tier-1 export (F-T1, or F-HARD-FAIL for the hard-fail run) whose
-// `stack` is `a40` and whose gate.json / slices.json carry paired-bootstrap decisions with fixed, hand-chosen numbers
+// `stack` is `a40` (a tier-2 value; `vast` is the other, D1528) and whose gate.json / slices.json carry paired-bootstrap decisions with fixed, hand-chosen numbers
 // (no randomness). Status, counts and flags are consistent with each other; the numbers are not measurements. SOURCE.md
 // says so. Deterministic: same input, same bytes.
 import { derivedRunId, cloneRun } from "./derive_fixtures.mjs";

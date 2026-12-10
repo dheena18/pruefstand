@@ -75,7 +75,7 @@ def render_pr_comment(
 ) -> str:
     """Render the PR comment for ``report`` (ui-spec §12.1 tier 2, §12.2 tier 1).
 
-    The tier follows ``cand.stack`` (``a40`` tier 2, ``live`` tier 1). Everything the target
+    The tier follows ``cand.stack`` (``live`` tier 1, else tier 2). Everything the target
     controls is escaped: no raw HTML, mentions, links or images reach the comment, and it never
     holds chunk text or a canary token. At most 60 000 characters: when the first pass is longer
     the slice and list sections shrink step by step and the comment ends with a truncation note.

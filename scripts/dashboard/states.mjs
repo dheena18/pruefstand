@@ -6,6 +6,10 @@ import { MAX_CASE_RUNS } from "./limits.mjs";
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
+/** Tier 2 is every stack but `live`: `a40` (old cluster runs) and `vast` (on-demand instances, D1528). */
+export const TIER2_STACKS = new Set(["a40", "vast"]);
+const tier2 = (e) => TIER2_STACKS.has(e.stack);
+
 /** The T8.1 rows of the state table: id -> predicate over (entry, ctx). `ctx` knows the tree. */
 export const T81_STATES = {
   "S-NOT-GATED": (e) => e.status === null && e.complete,
@@ -19,17 +23,17 @@ export const T81_STATES = {
   "S-CASES-PRUNED": (e, c) => !c.published.has(e.run_id),
 };
 
-/** The tier-2 rows (T8.3): synthetic runs from `derive_tier2.mjs`, `stack` is `a40`. */
+/** The tier-2 rows (T8.3): `stack` is a tier-2 value (`a40` for the synthetic runs of `derive_tier2.mjs`, `vast` for runs on the on-demand instances, D1528). */
 export const T83_STATES = {
-  "S-PASS (tier 2)": (e) => e.stack === "a40" && e.status === "pass" && !e.judge_fallback && !e.judge_degraded && !e.judge_drift,
-  "S-WARN": (e) => e.stack === "a40" && e.status === "warn",
-  "S-FAIL": (e, c) => e.stack === "a40" && e.status === "fail" && c.gate(e)?.hard_fails.length === 0,
-  "S-INSUFFICIENT": (e, c) => e.stack === "a40" && c.gate(e)?.decisions.some((d) => d.status === "insufficient_data") === true,
-  "S-HARD-FAIL (tier 2)": (e, c) => e.stack === "a40" && e.status === "fail" && c.gate(e)?.hard_fails.length > 0,
-  "S-JUDGE-FALLBACK": (e) => e.stack === "a40" && e.judge_fallback === true,
-  "S-JUDGE-DEGRADED": (e) => e.stack === "a40" && e.judge_degraded === true,
-  "S-JUDGE-DRIFT": (e) => e.stack === "a40" && e.judge_drift === true,
-  "S-UNSUPPORTED": (e) => e.stack === "a40" && e.status === "unsupported_config",
+  "S-PASS (tier 2)": (e) => tier2(e) && e.status === "pass" && !e.judge_fallback && !e.judge_degraded && !e.judge_drift,
+  "S-WARN": (e) => tier2(e) && e.status === "warn",
+  "S-FAIL": (e, c) => tier2(e) && e.status === "fail" && c.gate(e)?.hard_fails.length === 0,
+  "S-INSUFFICIENT": (e, c) => tier2(e) && c.gate(e)?.decisions.some((d) => d.status === "insufficient_data") === true,
+  "S-HARD-FAIL (tier 2)": (e, c) => tier2(e) && e.status === "fail" && c.gate(e)?.hard_fails.length > 0,
+  "S-JUDGE-FALLBACK": (e) => tier2(e) && e.judge_fallback === true,
+  "S-JUDGE-DEGRADED": (e) => tier2(e) && e.judge_degraded === true,
+  "S-JUDGE-DRIFT": (e) => tier2(e) && e.judge_drift === true,
+  "S-UNSUPPORTED": (e) => tier2(e) && e.status === "unsupported_config",
 };
 
 export function context(dir) {

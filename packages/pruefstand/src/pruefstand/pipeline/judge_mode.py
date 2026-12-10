@@ -8,12 +8,12 @@ is retired (2026-07-30, D1202): it is never selected and a request for it is ref
 import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from pruefstand.core.config import ModelRef, PruefstandConfig
 from pruefstand.core.errors import ConfigError
 from pruefstand.core.models.attacks import CanaryRegistry
-from pruefstand.core.models.run import ScoredCase
+from pruefstand.core.models.run import ScoredCase, Stack, is_tier2
 from pruefstand.core.protocols import JudgePoolLike, KVCache
 from pruefstand.judges.factory import build_pool
 from pruefstand.llm.budget import Budget
@@ -23,9 +23,8 @@ from pruefstand.llm.factory import build_client
 from pruefstand.llm.recorder import CallRecorder
 from pruefstand.pipeline.select import Tier
 
-Stack = Literal["live", "a40"]
 JudgeMode = Literal["github", "local", "skipped"]
-_STACKS: tuple[Stack, ...] = ("live", "a40")
+_STACKS: tuple[Stack, ...] = get_args(Stack)
 _MODES: tuple[JudgeMode, ...] = ("local", "skipped")
 RETIRED = "GitHub Models is retired (2026-07-30, D1202)"
 _SHOWABLE = re.compile(r"[a-z0-9_-]{1,12}")
@@ -43,7 +42,7 @@ def resolve_stack(env: Mapping[str, str]) -> Stack:
         env: The environment.
 
     Returns:
-        ``"live"`` or ``"a40"``.
+        ``"live"``, ``"a40"`` or ``"vast"``.
 
     Raises:
         ConfigError: The variable holds anything else.
@@ -69,10 +68,10 @@ def requested_judge_mode(
 
     ``PRUEFSTAND_JUDGE_MODE`` names the mode explicitly. Without it the mode follows the stack:
     ``live`` is ``skipped`` (no tier-1 judge since D1202, whether or not an old GitHub Models token
-    is set), ``a40`` is ``local``.
+    is set), a tier-2 stack (``a40``, ``vast``) is ``local``.
 
     Args:
-        stack: ``live`` or ``a40``.
+        stack: ``live``, ``a40`` or ``vast``.
         env: The environment.
         has_models_token: Whether ``PRUEFSTAND_GH_MODELS_TOKEN`` is set; ignored since D1202 (kept
             so the signature in ``interfaces.md`` is unchanged).
@@ -101,7 +100,7 @@ def requested_judge_mode(
                 return mode
         msg = f"PRUEFSTAND_JUDGE_MODE={_shown(value)}: must be one of {', '.join(_MODES)}"
         raise ConfigError(msg)
-    return "local" if stack == "a40" else "skipped"
+    return "local" if is_tier2(stack) else "skipped"
 
 
 def final_judge_mode(

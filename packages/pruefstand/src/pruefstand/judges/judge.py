@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pruefstand.core.errors import ConfigError, JudgeInputTruncated
 from pruefstand.core.models.judge import JudgeTask, JudgeVerdict
 from pruefstand.core.models.llm import LLMRequest, LLMRole, Message
+from pruefstand.core.models.run import is_tier2
 from pruefstand.core.settings import PruefstandSettings
 from pruefstand.judges.escaping import make_nonce, wrap
 from pruefstand.judges.exact_tokens import ExactCounter, is_cut, load_counter
@@ -41,8 +42,8 @@ _STRONG = re.compile(r"[0-9a-fA-F]{32,}")
 
 
 def _require_strong(key: bytes) -> None:
-    """In tier 2 (``PRUEFSTAND_STACK=a40``) the key must be 32+ hex chars and not the CI value."""
-    if os.environ.get("PRUEFSTAND_STACK") != "a40":
+    """In tier 2 (``a40``, ``vast``) the key must be 32+ hex chars and not the CI value."""
+    if not is_tier2(os.environ.get("PRUEFSTAND_STACK", "")):
         return
     text = key.decode("utf-8", errors="replace")
     if text == CI_NONCE_KEY or _STRONG.fullmatch(text) is None:

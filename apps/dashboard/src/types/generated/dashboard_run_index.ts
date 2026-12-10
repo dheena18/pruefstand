@@ -20,7 +20,7 @@ export type NCases = number;
 export type NoBaseline = boolean;
 export type PrNumber = number | null;
 export type RunId = string;
-export type Stack = "live" | "a40";
+export type Stack = "live" | "a40" | "vast";
 /**
  * Decision of the gate; ``UNSUPPORTED_CONFIG`` counts as ``WARN``.
  */

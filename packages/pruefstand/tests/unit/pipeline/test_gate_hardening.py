@@ -54,3 +54,22 @@ def test_an_all_cached_candidate_with_a_leak_fails_instead_of_exiting_with_an_er
     assert report.status is GateStatus.FAIL
     assert [h.metric for h in report.hard_fails] == ["tenant_leak"]
     assert (cand / "gate.json").is_file()
+
+
+@pytest.mark.parametrize(("base_stack", "cand_stack"), [("live", "vast"), ("vast", "live")])
+def test_run_gate_refuses_tier1_against_vast(
+    tmp_path: Path, base_stack: str, cand_stack: str
+) -> None:
+    base = write_gate_run(tmp_path / "runs", BASE_ID, fp=FP, stack=base_stack)
+    cand = write_gate_run(tmp_path / "runs", CAND_ID, fp=FP, stack=cand_stack)
+    with pytest.raises(GateInputError, match="never compared"):
+        run_gate(cand, base, mini_config(gate=POLICY))
+
+
+@pytest.mark.parametrize(("base_stack", "cand_stack"), [("a40", "vast"), ("vast", "vast")])
+def test_run_gate_compares_two_tier2_stacks(
+    tmp_path: Path, base_stack: str, cand_stack: str
+) -> None:
+    base = write_gate_run(tmp_path / "runs", BASE_ID, fp=FP, stack=base_stack)
+    cand = write_gate_run(tmp_path / "runs", CAND_ID, fp=FP, stack=cand_stack)
+    assert run_gate(cand, base, mini_config(gate=POLICY)).status is GateStatus.PASS

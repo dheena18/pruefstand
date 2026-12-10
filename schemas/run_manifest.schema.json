@@ -314,7 +314,8 @@
     "stack": {
       "enum": [
         "live",
-        "a40"
+        "a40",
+        "vast"
       ],
       "title": "Stack",
       "type": "string"

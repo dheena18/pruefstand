@@ -61,9 +61,9 @@ export const PASS_RUN = pick(
   (r) =>
     tier1(r) && r.status === "pass" && r.baseline_run_id !== null && ids.has(r.baseline_run_id),
 );
-/** Tier-2 rows (synthetic, `derive_tier2.mjs`): stack a40. */
+/** Tier-2 rows (synthetic, `derive_tier2.mjs`): stack a40 (vast is tier 2 as well, D1528). */
 const t2 = (role: string, p: (r: IndexEntry) => boolean) =>
-  pick(role, (r) => r.stack === "a40" && p(r));
+  pick(role, (r) => r.stack !== "live" && p(r));
 export const T2_PASS = t2(
   "F-PASS",
   (r) => r.status === "pass" && !r.judge_fallback && !r.judge_degraded && !r.judge_drift,

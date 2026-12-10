@@ -66,12 +66,14 @@ def test_assign_block_informational(reason: str, tier1: Block, tier2: Block) -> 
     row = decision(status=PASS, gated=False, reason=reason)
     assert assign_block(row, "notable_slices", "live") is tier1
     assert assign_block(row, "notable_slices", "a40") is tier2
+    assert assign_block(row, "notable_slices", "vast") is tier2
 
 
 def test_assign_block_gated_and_notable() -> None:
     absolute = decision("error_rate", status=WARN, max_value=0.02, max_drop=None)
     assert assign_block(absolute, "absolute_checks", "live") is Block.C
     assert assign_block(absolute, "absolute_checks", "a40") is Block.A
+    assert assign_block(absolute, "absolute_checks", "vast") is Block.A
     assert assign_block(decision(), "decisions", "a40") is Block.G
     assert assign_block(decision(), "decisions", "live") is Block.G
     notable = decision(status=PASS, gated=False, notable=True)

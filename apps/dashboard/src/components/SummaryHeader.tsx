@@ -1,5 +1,6 @@
 import { causeLabel } from "@/lib/labels";
 import { t, type Locale } from "@/lib/i18n";
+import type { Stack } from "@/lib/tables";
 import type { GateReport, LabelsDocument } from "@/lib/types";
 
 import { StatusBadge, badgeFor } from "./StatusBadge";
@@ -8,7 +9,7 @@ import { TierBadge } from "./TierBadge";
 export interface SummaryHeaderProps {
   locale: Locale;
   labels: LabelsDocument;
-  stack: "live" | "a40";
+  stack: Stack;
   gate: GateReport | null;
   /** Blocking issues (hard fails + FAIL rows of the Gated table). */
   blocking: number;

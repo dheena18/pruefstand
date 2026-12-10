@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { GateReport, SliceDecision } from "@/lib/types";
-import { assignBlock, assignTable, reasonCode, type Source } from "@/lib/tables";
+import { assignBlock, assignTable, reasonCode, type Source, type Stack } from "@/lib/tables";
 
 import cases from "./tables.cases.json";
 
@@ -26,7 +26,7 @@ function decision(over: Partial<SliceDecision>): SliceDecision {
 interface Case {
   name: string;
   source: Source;
-  stack?: "live" | "a40";
+  stack?: Stack;
   gated: boolean;
   reason: string | null;
   status?: SliceDecision["status"];
@@ -51,6 +51,12 @@ describe("assignBlock (shared cases)", () => {
   it.each(cases.assign_block as Case[])("$name", (c) => {
     expect(assignBlock(build(c), c.source, c.stack ?? "a40")).toBe(c.block);
   });
+  it.each((cases.assign_block as Case[]).filter((c) => c.stack !== "live"))(
+    "$name on the vast stack (D1528)",
+    (c) => {
+      expect(assignBlock(build(c), c.source, "vast")).toBe(c.block);
+    },
+  );
 });
 
 describe("reasonCode", () => {

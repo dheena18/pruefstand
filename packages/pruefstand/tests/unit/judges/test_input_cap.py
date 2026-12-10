@@ -97,11 +97,12 @@ def env_judge() -> Judge:
     return Judge(client, MODEL, PromptRegistry([DE_ROOT]))  # the key comes from the environment
 
 
+@pytest.mark.parametrize("stack", ["a40", "vast"])
 def test_tier_two_refuses_a_weak_or_the_public_ci_nonce_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stack: str
 ) -> None:
     configure(tmp_path, monkeypatch, "http://127.0.0.1:1")
-    monkeypatch.setenv("PRUEFSTAND_STACK", "a40")
+    monkeypatch.setenv("PRUEFSTAND_STACK", stack)
     for weak in (CI_NONCE_KEY, "abc", "z" * 40, "a" * 31):
         monkeypatch.setenv("PRUEFSTAND_NONCE_KEY", weak)
         with pytest.raises(ConfigError, match="weak or public"):

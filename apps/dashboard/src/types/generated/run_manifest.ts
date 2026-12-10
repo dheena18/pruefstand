@@ -37,7 +37,7 @@ export type Seed = number;
  */
 export type Split = "smoke" | "smoke_live" | "core" | "robust_pr" | "full" | "human_labels" | "rq1";
 export type Splits = Split[];
-export type Stack = "live" | "a40";
+export type Stack = "live" | "a40" | "vast";
 export type StopReason = "completed" | "budget_exceeded" | "aborted";
 export type Stratum = "all" | "refusal" | "blocks";
 export type AppVersion = string;

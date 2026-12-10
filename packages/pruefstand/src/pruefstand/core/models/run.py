@@ -12,6 +12,28 @@ from pruefstand.core.models.metric import MetricValue
 from pruefstand.core.models.target import CaseRecord, TargetInfo
 from pruefstand.core.models.testcase import TestCase
 
+Stack = Literal["live", "a40", "vast"]
+"""Where a run ran: ``live`` is tier 1 (CPU); ``a40`` (old cluster runs) and ``vast`` (on-demand
+instances, ADR-0022) are tier 2 (D1528)."""
+
+TIER2_STACKS: frozenset[Stack] = frozenset({"a40", "vast"})
+
+
+def is_tier2(stack: str) -> bool:
+    """Whether ``stack`` is a tier-2 stack.
+
+    Args:
+        stack: A ``RunManifest.stack`` value.
+
+    Returns:
+        True for ``a40`` and ``vast``, False for ``live`` (and anything else).
+
+    Examples:
+        >>> is_tier2("vast"), is_tier2("a40"), is_tier2("live")
+        (True, True, False)
+    """
+    return stack in TIER2_STACKS
+
 
 class CostSummary(BaseModel):
     """Cost of a run."""
@@ -87,7 +109,7 @@ class RunManifest(BaseModel):
     complete: bool
     stop_reason: Literal["completed", "budget_exceeded", "aborted"]
     infra_error: str | None = None
-    stack: Literal["live", "a40"]
+    stack: Stack
     workload: Literal["pr", "nightly", "bench"]
     judge_mode: Literal["github", "local", "skipped"]
     judge_fallback: bool = False

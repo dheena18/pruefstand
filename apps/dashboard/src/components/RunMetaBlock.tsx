@@ -9,6 +9,7 @@ import {
   totalTokens,
 } from "@/lib/format";
 import { t, type Locale } from "@/lib/i18n";
+import { isTier2 } from "@/lib/tables";
 import type { RunIndexEntry, RunManifest } from "@/lib/types";
 
 export interface RunMetaBlockProps {
@@ -71,7 +72,7 @@ export function RunMetaBlock(props: RunMetaBlockProps) {
       </dd>
       <dd>
         {t(locale, "summary.tokens", { n: tokens })}
-        {run.stack === "a40" ? ` · ${formatGpuSeconds(run.cost.gpu_seconds, locale)}` : ""} ·{" "}
+        {isTier2(run.stack) ? ` · ${formatGpuSeconds(run.cost.gpu_seconds, locale)}` : ""} ·{" "}
         {workloadText(locale, run)}
       </dd>
       <dd>

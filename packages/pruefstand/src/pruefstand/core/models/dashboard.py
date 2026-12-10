@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from pruefstand.core.enums import Category, GateStatus, Lang, MetricStatus
 from pruefstand.core.ids import CaseId, ChunkId, RunId, TenantId
 from pruefstand.core.models.gate import CauseCode
+from pruefstand.core.models.run import Stack
 
 MAX_INDEX_RUNS: Final = 200
 """Newest runs listed in ``runs/index.json`` of the dashboard-data repo (D259, D300)."""
@@ -44,7 +45,7 @@ class RunIndexEntry(BaseModel):
     cost_usd: float
     complete: bool
     stop_reason: str
-    stack: Literal["live", "a40"]
+    stack: Stack
     workload: Literal["pr", "nightly", "bench"]
     judge_mode: Literal["github", "local", "skipped"]
     judge_fallback: bool

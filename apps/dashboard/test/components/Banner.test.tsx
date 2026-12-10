@@ -43,6 +43,18 @@ describe("summaryBanners (ui-spec §4.2 table)", () => {
       "S-BASELINE-MISSING",
     ]);
   });
+  it("S-JUDGE-FALLBACK on both tier-2 stacks, never on tier 1 (D1528)", async () => {
+    const ids = async (stack: RunManifest["stack"]) =>
+      summaryBanners({
+        locale: "en",
+        run: await run(IDS.tier1, { stack, judge_fallback: true, judge_mode: "local" }),
+        gate: null,
+        baselineInIndex: true,
+      }).map((b) => b.id);
+    expect(await ids("vast")).toContain("S-JUDGE-FALLBACK");
+    expect(await ids("a40")).toContain("S-JUDGE-FALLBACK");
+    expect(await ids("live")).not.toContain("S-JUDGE-FALLBACK");
+  });
   it("S-NOT-GATED for a complete run without a gate; S-NO-BASELINE is an alert and excludes S-BASELINE-MISSING", async () => {
     const r = await run(IDS.tier1, { judge_mode: "github" });
     expect(
