@@ -11,62 +11,23 @@ instance is destroyed and blacklisted and the block is retried on another host; 
 recreates in a row, a judge digest STOP or a connector mismatch end in BREAKER with an alert.
 """
 
-from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Protocol
-
 from vast.alerts import sanitize
 from vast.block_guard import BlockGuard
 from vast.budget import BudgetError, Queue, check_floor
 from vast.connectors import ConnectorGuard, Verdict
+from vast.controller_deps import Deps
 from vast.controller_files import Files, Instance
 from vast.controller_state import State
 from vast.health import Action, Ladder
 from vast.instance_secret import create_instance, delete_secret, read_bearer
 from vast.offers import offer_query, rank_offers
 from vast.ready import JudgeDigestError, ReadyError
-from vast.vast_api import Endpoints, VastApiError
+from vast.vast_api import VastApiError
 
 BOOT_TIMEOUT_S = 15 * 60
 CONNECTOR_EVERY_S = 10 * 60
 HEARTBEAT_FAILURES = 3
 DISK_GB = 100
-
-
-class Api(Protocol):
-    """The Vast calls the controller needs (:class:`vast.vast_api.VastApi`)."""
-
-    def balance_usd(self) -> float:
-        """Account balance in USD."""
-
-    def search(self, query: dict[str, object]) -> list[dict[str, object]]:
-        """Raw offers for ``query``."""
-
-    def create(self, offer_id: int, *, template_id: str, disk_gb: int, env: dict[str, str]) -> int:
-        """Rent ``offer_id``; returns the instance id."""
-
-    def status(self, instance_id: int) -> str | None:
-        """``actual_status`` of the instance (``None`` when gone)."""
-
-    def endpoints(self, instance_id: int) -> Endpoints | None:
-        """Public IP and SSH endpoint, in memory only."""
-
-
-@dataclass
-class Deps:
-    """Everything with side effects, injected (tests record calls)."""
-
-    api: Api
-    template_id: str
-    ready: Callable[[str], None]  # bearer -> raises ReadyError / JudgeDigestError
-    connectors: Callable[[str], Verdict]  # public IP -> verdict
-    heartbeat: Callable[[str], bool]  # bearer -> GET /api/version ok
-    teardown: Callable[[int, Endpoints | None], bool]  # copy ollama.log, destroy, confirm gone
-    restart_ollama: Callable[[Endpoints], None]
-    gpu_mem: Callable[[Endpoints], None]
-    alert: Callable[[str], None]
-    set_bearer: Callable[[str | None], None]  # the loopback forwarder's bearer
-    last_activity: Callable[[], float | None]  # monotonic time of the last forwarded call
 
 
 class Controller:
@@ -85,6 +46,7 @@ class Controller:
         self.beats_failed = 0
         self.ladder = Ladder()
         self.guard = ConnectorGuard()
+        self.lock_warned: int | None = None
 
     def _go(self, state: State, now: float) -> None:
         self.state, self.since = state, now
@@ -104,9 +66,16 @@ class Controller:
             step(now)
 
     def _idle(self, now: float) -> None:
-        block_id = self.f.take_request()
+        block_id = self.f.pending_request()
         if block_id is None:
             return
+        if not self.d.lock_free():  # a CPU judge or pruefstand-lock holds the GPU: wait, unpaid
+            if self.lock_warned != block_id:
+                self.lock_warned = block_id
+                self.d.alert(f"block {block_id} waits: gpu.lock busy; no instance created")
+            return
+        self.lock_warned = None
+        self.f.take_request()
         runnable = {b.block_id for b in self.q.runnable(self.f.done())}
         if block_id not in runnable:
             self.d.alert(f"block {block_id} not runnable (not approved, done or unknown)")
@@ -255,8 +224,9 @@ class Controller:
         self._go(State.DESTROYING, now)
         self.d.set_bearer(None)
         gone = self.d.teardown(self.inst.instance_id, self.d.api.endpoints(self.inst.instance_id))
-        delete_secret(self.f.secret)
-        if not gone:
+        if gone:  # the bearer is dropped only once the API confirms the instance is gone
+            delete_secret(self.f.secret)
+        else:
             self.d.alert("destroy NOT confirmed by the Vast API: check the console now")
         self.f.clear_instance()
         self.bearer = None

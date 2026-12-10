@@ -109,6 +109,12 @@ class Files:
         """Ask the controller to run ``block``."""
         _write_json(self.path("request.json"), {"block": block}, 0o640)
 
+    def pending_request(self) -> int | None:
+        """The requested block, left in place; ``None`` when there is none."""
+        raw = _read_json(self.path("request.json"))
+        block = raw.get("block") if isinstance(raw, dict) else None
+        return block if isinstance(block, int) and not isinstance(block, bool) else None
+
     def take_request(self) -> int | None:
         """The requested block, removing the request; ``None`` when there is none."""
         raw = _read_json(self.path("request.json"))

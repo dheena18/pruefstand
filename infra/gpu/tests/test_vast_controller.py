@@ -8,7 +8,8 @@ import pytest
 from vast.block_guard import BUDGET_EVERY_S
 from vast.budget import load_queue
 from vast.connectors import Verdict
-from vast.controller import BOOT_TIMEOUT_S, Controller, Deps
+from vast.controller import BOOT_TIMEOUT_S, Controller
+from vast.controller_deps import Deps
 from vast.controller_files import Files
 from vast.controller_state import State
 from vast.ready import JudgeDigestError, ReadyError
@@ -45,6 +46,8 @@ class World:
         self.bearer: str | None = None
         self.activity: float | None = None
         self.create_error: Exception | None = None
+        self.lock_free = True
+        self.gone = True
         self.queries: list[dict[str, object]] = []
 
     def balance_usd(self) -> float:
@@ -82,11 +85,12 @@ class World:
             restart_ollama=lambda ep: setattr(self, "restarts", self.restarts + 1),
             gpu_mem=lambda ep: None, alert=self.alerts.append,
             set_bearer=lambda b: setattr(self, "bearer", b), last_activity=lambda: self.activity,
+            lock_free=lambda: self.lock_free,
         )  # fmt: skip
 
     def _teardown(self, instance_id: int, ep: Endpoints | None) -> bool:
         self.torn.append(instance_id)
-        return True
+        return self.gone
 
 
 @pytest.fixture
@@ -314,3 +318,28 @@ def test_an_overrunning_block_warns_then_stops(world: World) -> None:
     assert _st(ctl) is State.IDLE
     assert world.files.done() == frozenset()
     assert any("2x" in a for a in world.alerts)
+
+
+def test_a_held_gpu_lock_creates_nothing_and_keeps_the_request(world: World) -> None:
+    world.lock_free = False  # a VM CPU judge session holds gpu.lock
+    ctl = _ctl(world)
+    world.files.request(1)
+    ctl.tick(0)
+    ctl.tick(60)
+    assert _st(ctl) is State.IDLE
+    assert world.created == []
+    assert world.queries == []  # not even an offer search
+    assert sum("gpu.lock busy" in a for a in world.alerts) == 1  # once per waiting request
+    world.lock_free = True
+    ctl.tick(120)
+    assert _st(ctl) is State.CREATING
+    assert len(world.created) == 1
+
+
+def test_the_secret_stays_until_the_destroy_is_confirmed(world: World) -> None:
+    ctl = _ready(world)
+    world.gone = False
+    world.activity = None
+    ctl.tick(120 + 10 * 60)  # idle teardown, destroy not confirmed
+    assert world.files.secret.exists()
+    assert any("NOT confirmed" in a for a in world.alerts)
