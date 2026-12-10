@@ -10,8 +10,12 @@ stopped by ``finally``) when
   ``make check-vm`` on a check slot): read from ``/proc/locks`` alone (D1284; agents never touch
   ``/var/lib/pruefstand/**``, not even a ``stat``); if our holder's lock lines are not found the
   session stops (fail safe);
-* the session deadline is reached: 240 min x 0.8 or 21:55 Europe/Berlin (night window, D223);
+* the session deadline is reached: 100 min x 0.9 (``vm_arm.SESSION_S``, ``SESSION_USE``) or 21:55
+  Europe/Berlin (night window, D223);
 * the stop file ``~/pruefstand/rq2-vm.stop`` exists.
+
+A session does not start within 15 min of the last one's stop (``SESSION_GAP``, D1326), so a
+waiting ``make check-vm`` gets the check slots between two sessions.
 
 When every call is cached, ``run_judges.py`` writes the final parquets (all cache hits) and the
 session prints ``done``.
@@ -19,6 +23,7 @@ session prints ``done``.
     uv run python experiments/rq2/vm_session_run.py [--pairs] [--sets ...] [--limit N] [--dry-run]
 """
 
+import json
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -32,6 +37,7 @@ BERLIN = ZoneInfo("Europe/Berlin")
 NIGHT_START, NIGHT_END = time(22, 0), time(6, 0)
 STOP_BEFORE_NIGHT = timedelta(minutes=5)
 START_BEFORE_NIGHT = timedelta(minutes=30)
+SESSION_GAP = timedelta(minutes=15)  # D1326: other agents' check-vm runs take the slots in between
 # A session is capped BELOW the gate job's 2 h lock wait (gate_job.LOCK_TIMEOUT_S, a test keeps it
 # so): the orchestrator and vm_check poll with LOCK_NB and never show up as blocked waiters in
 # /proc/locks; the cap, not the /proc/locks check, lets a waiting gate job in (D1284).
@@ -101,8 +107,27 @@ def deadline(start: datetime, minutes: int = SESSION_MIN, use: float = SESSION_U
     return min(local + timedelta(minutes=minutes * use), night)
 
 
-def start_refusal(now: datetime) -> str | None:
-    """Why a session may not start now (night window, too close to it, stop file), or None."""
+def last_stop(rows: Iterable[str]) -> datetime | None:
+    """The newest ``stop`` time in the session log rows (JSON lines), or None.
+
+    Examples:
+        >>> last_stop(['{"stop": "2026-12-10T11:30:00+00:00"}', '{"start": "x"}'])
+        datetime.datetime(2026, 12, 10, 11, 30, tzinfo=datetime.timezone.utc)
+    """
+    stops = [
+        datetime.fromisoformat(str(row["stop"]))
+        for row in (json.loads(line) for line in rows if line.strip())
+        if "stop" in row
+    ]
+    return max(stops, default=None)
+
+
+def start_refusal(now: datetime, stopped: datetime | None = None) -> str | None:
+    """Why a session may not start now, or None.
+
+    Refused: the night window, less than 30 min before it, the stop file, or less than
+    ``SESSION_GAP`` after ``stopped`` (the last session's stop, ``last_stop``).
+    """
     local = now.astimezone(BERLIN)
     if in_night(local):
         return "night window (22:00-06:00 Europe/Berlin)"
@@ -110,6 +135,8 @@ def start_refusal(now: datetime) -> str | None:
         return "less than 30 min before the night window"
     if STOP_FILE.exists():
         return f"stop file {STOP_FILE}"
+    if stopped is not None and now - stopped < SESSION_GAP:
+        return "less than 15 min since the last session stopped (check-vm slots, D1326)"
     return None
 
 

@@ -81,3 +81,17 @@ therefore has one judge.
 - Only one local judge was measured: the size contrast `gemma3:4b` (b'') and any (a') replacement need the
   owner's `MAINTENANCE` swap outside the night window; the GitHub Models arms (b', c) need a hosted runner
   (models.github.ai answers a bare `200 OK` on the VM). The agreement matrix therefore has a single judge.
+
+## T5.4e VM judge full run (D1242, D1284, D1326)
+
+    uv run python experiments/rq2/vm_session_run.py --pairs --limit 100
+
+- Repeat until it prints `done`. Each session lasts at most 100 min (`vm_arm.SESSION_S`), scores until 0.9 of
+  that or 21:55 Berlin, and never starts in the night window or within 15 min of the last session's stop. During a
+  session `vm_llm.sh` holds `gpu.lock` and every check slot, so a waiting `make check-vm` gets in between two
+  sessions (D1326).
+- Size: `--limit 100` takes a prefix of the seeded 300-item subsample per set: 100 per published set (5 sets) plus
+  both sides of the 192 degradation pairs, 884 calls in total. Measured rate on the VM CPU (Ministral 3 14B,
+  16 threads): about 100 s per call, about 25 h of server time, about 2-3 calendar days of daytime sessions. The
+  full 300 per set (1858 calls, about 52 h) was cut because the CPU model only stands in for the retired hosted arm
+  and every session blocks other agents' checks. The confidence intervals are wider accordingly.

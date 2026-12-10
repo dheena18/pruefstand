@@ -27,6 +27,7 @@ from rq2.vm_sessions import (
     ancestors,
     current_stop,
     deadline,
+    last_stop,
     server_pid,
     start_refusal,
 )
@@ -102,7 +103,8 @@ def _log(row: dict[str, object]) -> None:
 
 def run_session(args: argparse.Namespace) -> int:
     """Start the server, score until done or stopped, always stop the server."""
-    if refusal := start_refusal(datetime.now(UTC)):
+    logged = LOG.read_text(encoding="utf-8").splitlines() if LOG.exists() else []
+    if refusal := start_refusal(datetime.now(UTC), last_stop(logged)):
         sys.stdout.write(f"refused: {refusal}\n")
         return 75
     tasks = planned_tasks(args)

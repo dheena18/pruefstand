@@ -1,6 +1,6 @@
 """T5.4e session driver guards (D1284): /proc/locks lock-wanted, night window, deadline, stops."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -11,6 +11,7 @@ from rq2.vm_sessions import (
     ancestors,
     deadline,
     in_night,
+    last_stop,
     lock_wanted,
     parse_locks,
     server_pid,
@@ -62,6 +63,27 @@ def test_night_window_and_start_margin(monkeypatch: pytest.MonkeyPatch, tmp_path
     assert "30 min" in str(start_refusal(at(21, 40)))
     (tmp_path / "rq2-vm.stop").write_text("", encoding="utf-8")
     assert "stop file" in str(start_refusal(at(10)))
+
+
+def test_a_start_within_15_min_of_the_last_stop_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(vm_sessions, "STOP_FILE", tmp_path / "rq2-vm.stop")
+    stopped = at(10)
+    assert "15 min" in str(start_refusal(at(10, 14), stopped))
+    assert start_refusal(at(10, 15), stopped) is None
+    assert start_refusal(at(10, 14), None) is None
+
+
+def test_last_stop_is_the_newest_logged_stop() -> None:
+    rows = [
+        '{"start": "2026-12-10T08:00:00+00:00", "stop": "2026-12-10T09:30:00+00:00"}',
+        "",
+        '{"start": "2026-12-10T10:00:00+00:00", "stop": "2026-12-10T11:30:00+00:00"}',
+        '{"start": "2026-12-10T12:00:00+00:00"}',
+    ]
+    assert last_stop(rows) == datetime(2026, 12, 10, 11, 30, tzinfo=UTC)
+    assert last_stop([]) is None
 
 
 def test_deadline_is_the_session_budget_or_21_55() -> None:
