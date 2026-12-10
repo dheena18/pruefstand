@@ -85,3 +85,51 @@ def test_the_digest_file_is_the_flat_release_shape_and_matches_the_tag() -> None
     assert "'.\"rag-demo\" // empty'" in run
     assert run.index('[ "$file_tag" = "$TAG" ]') < run.index("cosign verify")
     assert "^sha256:[0-9a-f]{64}$" in run
+
+
+def _provenance() -> dict[str, Any]:
+    step: dict[str, Any] = _jobs()["fetch-artefacts"]["steps"][0]
+    return step
+
+
+def _jq_program(run: str) -> str:
+    """The jq filter between `jq -r ... '` and the closing `')` of the provenance step."""
+    match = re.search(r"--arg sha \"\$HEAD_SHA\" '\n(.*?)'\)", run, re.DOTALL)
+    assert match, "provenance jq program not found"
+    return match.group(1)
+
+
+def test_provenance_check_is_the_first_step_and_pins_the_release_run() -> None:
+    step = _provenance()
+    assert step["name"].startswith("Provenance check")
+    assert step["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "RUN_ID": "${{ github.event.workflow_run.id }}",
+        "HEAD_SHA": "${{ github.event.workflow_run.head_sha }}",
+    }
+    run = step["run"]
+    assert 'gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}"' in run
+    program = _jq_program(run)
+    for rule in (
+        'if .path != ".github/workflows/release.yml"',
+        "elif .head_repository.full_name != $repo",
+        'elif .event != "push"',
+        'elif .conclusion != "success"',
+        r'elif (.head_branch | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$") | not)',
+        "elif .head_sha != $sha",
+    ):
+        assert rule in program, rule
+    assert 'merge-base --is-ancestor "$HEAD_SHA" FETCH_HEAD' in run
+    assert '"https://github.com/${GITHUB_REPOSITORY}" main "$HEAD_SHA"' in run
+
+
+def test_cloudflared_reads_its_token_from_a_file_not_the_environment() -> None:
+    compose_file = WORKFLOW.parents[2] / "infra" / "deploy" / "demo" / "compose.yml"
+    compose: dict[str, Any] = yaml.safe_load(compose_file.read_text(encoding="utf-8"))
+    tunnel = compose["services"]["cloudflared"]
+    assert "environment" not in tunnel
+    assert tunnel["command"][-2:] == ["--token-file", "/run/secrets/tunnel_token"]
+    assert tunnel["secrets"] == ["tunnel_token"]
+    assert compose["secrets"] == {
+        "tunnel_token": {"file": "${CLOUDFLARE_TUNNEL_TOKEN_FILE:-/dev/null}"}
+    }

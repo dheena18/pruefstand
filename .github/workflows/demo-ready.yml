@@ -33,6 +33,34 @@ jobs:
       tag: ${{ steps.verify.outputs.tag }}
       digest: ${{ steps.verify.outputs.digest }}
     steps:
+      - name: Provenance check (a failure ends the run, nothing is marked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}")
+          reason=$(echo "$run" | jq -r --arg repo "$GITHUB_REPOSITORY" --arg sha "$HEAD_SHA" '
+            if .path != ".github/workflows/release.yml" then "path is \(.path), not .github/workflows/release.yml"
+            elif .head_repository.full_name != $repo then "head repository is \(.head_repository.full_name)"
+            elif .event != "push" then "event is \(.event), not push"
+            elif .conclusion != "success" then "conclusion is \(.conclusion)"
+            elif (.head_branch | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$") | not) then "head_branch \(.head_branch) is no release tag"
+            elif .head_sha != $sha then "head_sha \(.head_sha) differs from the event"
+            else "ok" end')
+          if [ "$reason" != ok ]; then
+            echo "Provenance check failed for run ${RUN_ID}: ${reason:-empty answer from the API}." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
+          # The tagged commit must be on main: a tag pushed on a side branch is never marked.
+          git init -q main-history
+          git -C main-history fetch -q --filter=blob:none "https://github.com/${GITHUB_REPOSITORY}" main "$HEAD_SHA"
+          if ! git -C main-history merge-base --is-ancestor "$HEAD_SHA" FETCH_HEAD; then
+            echo "Provenance check failed: ${HEAD_SHA} is not on main." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
+          echo "Provenance check passed for release.yml run ${RUN_ID}." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: image-digests

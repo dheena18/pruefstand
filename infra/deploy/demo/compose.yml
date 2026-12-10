@@ -203,9 +203,10 @@ services:
     <<: *service-defaults
     image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
     profiles: [tunnel]
-    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:2000", "run"]
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    # The token is read from a file, never from the environment, so `docker inspect` does not show it (D1401).
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:2000", "run",
+              "--token-file", "/run/secrets/tunnel_token"]
+    secrets: [tunnel_token]
     networks:
       demo-net:
         ipv4_address: ${DEMO_TUNNEL_ADDRESS:-10.232.0.2}
@@ -232,6 +233,12 @@ networks:
     external: true
   # Test instance only (profile e2e): a plain bridge so that 127.0.0.1:${E2E_PORT} can be published.
   e2e-edge: {}
+
+# The tunnel token file on the VM (mode 0400, owned by uid 65532, the image's nonroot user); the path comes from
+# CLOUDFLARE_TUNNEL_TOKEN_FILE. Unset (any other profile, CI) it is /dev/null and cloudflared refuses to start.
+secrets:
+  tunnel_token:
+    file: ${CLOUDFLARE_TUNNEL_TOKEN_FILE:-/dev/null}
 
 volumes:
   qdrant_data:
