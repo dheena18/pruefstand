@@ -27,7 +27,7 @@ def test_networks_gate_net_internal_and_proxy_egress_external() -> None:
 def test_upstream_is_the_vast_tunnel_in_compose_and_the_old_tunnel_only_as_image_default() -> None:
     env = SERVICE["environment"]
     assert env["LLM_PROXY_UPSTREAM"] == "https://${PRUEFSTAND_GPU_TUNNEL_HOST:?runner.env, D1507}"
-    assert env["LLM_PROXY_UPSTREAM_BEARER"] == "${PRUEFSTAND_GPU_BEARER_TOKEN:?runner.env, D1507}"
+    assert env["LLM_PROXY_UPSTREAM_BEARER"] == "${PRUEFSTAND_GPU_BEARER_TOKEN:?per attempt from the controller instance secret, D1514}"
     assert "LLM_PROXY_UPSTREAM=http://172.17.0.1:11434" in DOCKERFILE
 
 

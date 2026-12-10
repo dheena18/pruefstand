@@ -282,7 +282,8 @@ llm-proxy (trusted, T6.2a; module infra/gate-executor/llm-proxy/llm_proxy.py; D2
   a normal container (no network_mode: host) attached to gate-net and proxy-egress; listens on 0.0.0.0:11500
   inside the container (reached as http://llm-proxy:11500 from gate-net); forwards only to
   LLM_PROXY_UPSTREAM = http://172.17.0.1:11434 over proxy-egress (D242; the one server, ADR-0018); under ADR-0022
-  (D1510) compose sets https://$PRUEFSTAND_GPU_TUNNEL_HOST + LLM_PROXY_UPSTREAM_BEARER = $PRUEFSTAND_GPU_BEARER_TOKEN:
+  (D1510) compose sets https://$PRUEFSTAND_GPU_TUNNEL_HOST + LLM_PROXY_UPSTREAM_BEARER = $PRUEFSTAND_GPU_BEARER_TOKEN
+  (the per-instance bearer the orchestrator reads per attempt from the controller's gpu/instance-secret.json, D1514):
     - https needs a lowercase DNS name (no IP, port, path, query, userinfo) and a bearer; http never carries one
     - the bearer goes ONLY in the upstream Authorization header (never ?token=, never logged, never in a repr);
       the candidate's own Authorization is never forwarded

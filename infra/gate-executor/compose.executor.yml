@@ -86,7 +86,7 @@ services:
       PRUEFSTAND_CANDIDATE_API_KEY: ${PRUEFSTAND_CANDIDATE_API_KEY:?set by the orchestrator from runner.env}
       LLM_PROXY_POLICY: ${LLM_PROXY_POLICY:?written by the orchestrator from infra/gpu/models.yaml}
       LLM_PROXY_UPSTREAM: https://${PRUEFSTAND_GPU_TUNNEL_HOST:?runner.env, D1507}
-      LLM_PROXY_UPSTREAM_BEARER: ${PRUEFSTAND_GPU_BEARER_TOKEN:?runner.env, D1507}
+      LLM_PROXY_UPSTREAM_BEARER: ${PRUEFSTAND_GPU_BEARER_TOKEN:?per attempt from the controller instance secret, D1514}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

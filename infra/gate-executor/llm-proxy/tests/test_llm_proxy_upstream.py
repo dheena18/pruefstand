@@ -201,6 +201,6 @@ def test_compose_takes_host_and_bearer_from_runner_env() -> None:
     compose = yaml.safe_load((ROOT / "infra/gate-executor/compose.executor.yml").read_text("utf-8"))
     env = compose["services"]["llm-proxy"]["environment"]
     assert env["LLM_PROXY_UPSTREAM"].startswith("https://${PRUEFSTAND_GPU_TUNNEL_HOST:?")
-    assert env["LLM_PROXY_UPSTREAM_BEARER"].startswith("${PRUEFSTAND_GPU_BEARER_TOKEN:?")
+    assert env["LLM_PROXY_UPSTREAM_BEARER"].startswith("${PRUEFSTAND_GPU_BEARER_TOKEN:?per attempt")
     dockerfile = (ROOT / "infra/gate-executor/llm-proxy/Dockerfile").read_text("utf-8")
     assert "llm_proxy_upstream.py" in dockerfile
