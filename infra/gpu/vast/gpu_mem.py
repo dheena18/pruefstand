@@ -14,7 +14,7 @@ _LINE = re.compile(r"\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*")
 
 
 def parse_nvidia_smi(out: bytes) -> dict[str, int]:
-    """``index, used, total`` CSV lines -> ``{"gpuN_used_mib", "gpuN_total_mib"}``; bad lines skipped."""
+    """``index, used, total`` CSV -> ``{"gpuN_used_mib", "gpuN_total_mib"}``; bad lines skipped."""
     figures: dict[str, int] = {}
     for line in out.decode("utf-8", "replace").splitlines():
         if m := _LINE.fullmatch(line):

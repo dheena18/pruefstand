@@ -1,7 +1,7 @@
 """Rogue-connector check of the dedicated GPU tunnel via the Cloudflare API (D1514).
 
-``GET /accounts/<account>/cfd_tunnel/<tunnel>/connections`` with a token limited to Account ›
-Cloudflare Tunnel › Read. ``cloudflared`` opens about 4 HA connections from one connector, so the
+``GET /accounts/<account>/cfd_tunnel/<tunnel>/connections`` with a token limited to Account >
+Cloudflare Tunnel > Read. ``cloudflared`` opens about 4 HA connections from one connector, so the
 check needs exactly **one** distinct connector id and **every** connection's ``origin_ip`` equal to
 the instance's public IP (Vast API). IPs are compared in memory and never logged. An API failure
 fails closed: stop at once, destroy only after 2 failures in a row (:class:`ConnectorGuard`).

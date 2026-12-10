@@ -78,7 +78,7 @@ class Remote:
         self._key = key
         self._known_hosts = known_hosts
 
-    def run(self, command: RemoteCommand) -> tuple[int, bytes]:
+    def run(self, command: object) -> tuple[int, bytes]:
         """Run one command; ``TypeError`` for anything that is not a :class:`RemoteCommand`."""
         if not isinstance(command, RemoteCommand):
             msg = "only RemoteCommand values run on an instance"

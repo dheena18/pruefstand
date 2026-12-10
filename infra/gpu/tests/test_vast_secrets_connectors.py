@@ -40,7 +40,7 @@ def test_a_wider_mode_is_refused_on_read(tmp_path: Path) -> None:
         read_bearer(path)
 
 
-def _cf(result: Any, status: int = 200, success: bool = True) -> Any:
+def _cf(result: Any, status: int = 200, *, success: bool = True) -> Any:
     def call(method: str, path: str, body: object) -> tuple[int, object]:
         assert (method, path) == ("GET", "/accounts/acc/cfd_tunnel/tun/connections")
         return status, {"success": success, "result": result}

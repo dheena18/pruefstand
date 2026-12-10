@@ -5,7 +5,7 @@ from typing import Any
 import gpu_catalogue as cat
 import pytest
 from vast.ready import (
-    JudgeDigestStop,
+    JudgeDigestError,
     ReadyError,
     ServeSet,
     check_auth,
@@ -90,7 +90,7 @@ def test_digests_match_the_catalogue() -> None:
 
 def test_a_different_judge_digest_stops_everything() -> None:
     tags = _tags(GEN, "gemma3:12b", "bge-m3", judge_digest="0" * 64)
-    with pytest.raises(JudgeDigestStop, match="STOP"):
+    with pytest.raises(JudgeDigestError, match="STOP"):
         check_digests(Ollama({("GET", "/api/tags"): [(200, tags)]}), SERVE)
 
 

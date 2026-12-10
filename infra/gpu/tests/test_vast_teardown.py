@@ -7,8 +7,10 @@ from typing import Any
 
 import pytest
 from vast import remote, teardown
+from vast.gpu_mem import parse_nvidia_smi, write_gpu_mem
 from vast.remote import OLLAMA_LOG, Remote, RemoteCommand, SshTarget, ssh_argv
 from vast.teardown import copy_log, destroy_and_confirm
+from vast.vast_api import VastApiError
 
 NOW = "20261210T140000Z"
 
@@ -72,7 +74,7 @@ def test_ssh_is_batch_mode_with_its_own_known_hosts() -> None:
 
 def test_remote_refuses_anything_but_a_remote_command() -> None:
     with pytest.raises(TypeError):
-        _remote(Box()).run("cat /var/log/portal/caddy.log")  # type: ignore[arg-type]  # the point of the test
+        _remote(Box()).run("cat /var/log/portal/caddy.log")
 
 
 class Api:
@@ -84,9 +86,8 @@ class Api:
     def destroy(self, instance_id: int) -> None:
         self.calls.append("destroy")
         if not self.destroy_ok.pop(0):
-            from vast.vast_api import VastApiError
-
-            raise VastApiError("vast destroy: HTTP 500")
+            msg = "vast destroy: HTTP 500"
+            raise VastApiError(msg)
 
     def is_gone(self, instance_id: int) -> bool:
         self.calls.append("gone?")
@@ -110,8 +111,6 @@ def test_no_stop_call_exists() -> None:
 
 
 def test_gpu_memory_is_parsed_and_written_without_ids(tmp_path: Path) -> None:
-    from vast.gpu_mem import parse_nvidia_smi, write_gpu_mem
-
     figures = parse_nvidia_smi(b"0, 20100, 24576\n1, 12000, 24576\n")
     assert figures == {
         "gpu0_used_mib": 20100,

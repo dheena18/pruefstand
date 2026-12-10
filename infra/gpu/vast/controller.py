@@ -4,7 +4,9 @@
 fresh from a thread. IDLE takes a block request and creates an instance only when the budget floor
 holds; CREATING/BOOTING wait for ``running`` within the boot timeout; PULLING runs the ready check
 and the rogue-connector check; READY/RUNNING heartbeat, re-check connectors every 10 min, follow
-the job-failure ladder, and tear down after ``idle_min`` without a job or a forwarded call. A failed
+the job-failure ladder, run the mid-block budget guard (:mod:`vast.block_guard`), and tear down
+after ``idle_min`` without a job or a forwarded call. Every create goes through
+:func:`vast.instance_secret.create_instance` (per-instance ``WEB_PASSWORD``, D1514). A failed
 instance is destroyed and blacklisted and the block is retried on another host; two failed
 recreates in a row, a judge digest STOP or a connector mismatch end in BREAKER with an alert.
 """
@@ -14,14 +16,15 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from vast.alerts import sanitize
+from vast.block_guard import BlockGuard
 from vast.budget import BudgetError, Queue, check_floor
 from vast.connectors import ConnectorGuard, Verdict
 from vast.controller_files import Files, Instance
 from vast.controller_state import State
 from vast.health import Action, Ladder
-from vast.instance_secret import delete_secret, new_instance_env, write_secret
+from vast.instance_secret import create_instance, delete_secret, read_bearer
 from vast.offers import offer_query, rank_offers
-from vast.ready import JudgeDigestStop, ReadyError
+from vast.ready import JudgeDigestError, ReadyError
 from vast.vast_api import Endpoints, VastApiError
 
 BOOT_TIMEOUT_S = 15 * 60
@@ -33,13 +36,20 @@ DISK_GB = 100
 class Api(Protocol):
     """The Vast calls the controller needs (:class:`vast.vast_api.VastApi`)."""
 
-    def balance_usd(self) -> float: ...  # noqa: D102 - protocol
-    def search(self, query: dict[str, object]) -> list[dict[str, object]]: ...  # noqa: D102
-    def create(
-        self, offer_id: int, *, template_id: str, disk_gb: int, env: dict[str, str]
-    ) -> int: ...  # noqa: D102
-    def status(self, instance_id: int) -> str | None: ...  # noqa: D102
-    def endpoints(self, instance_id: int) -> Endpoints | None: ...  # noqa: D102
+    def balance_usd(self) -> float:
+        """Account balance in USD."""
+
+    def search(self, query: dict[str, object]) -> list[dict[str, object]]:
+        """Raw offers for ``query``."""
+
+    def create(self, offer_id: int, *, template_id: str, disk_gb: int, env: dict[str, str]) -> int:
+        """Rent ``offer_id``; returns the instance id."""
+
+    def status(self, instance_id: int) -> str | None:
+        """``actual_status`` of the instance (``None`` when gone)."""
+
+    def endpoints(self, instance_id: int) -> Endpoints | None:
+        """Public IP and SSH endpoint, in memory only."""
 
 
 @dataclass
@@ -48,7 +58,7 @@ class Deps:
 
     api: Api
     template_id: str
-    ready: Callable[[str], None]  # bearer -> raises ReadyError / JudgeDigestStop
+    ready: Callable[[str], None]  # bearer -> raises ReadyError / JudgeDigestError
     connectors: Callable[[str], Verdict]  # public IP -> verdict
     heartbeat: Callable[[str], bool]  # bearer -> GET /api/version ok
     teardown: Callable[[int, Endpoints | None], bool]  # copy ollama.log, destroy, confirm gone
@@ -71,6 +81,7 @@ class Controller:
         self.since = 0.0
         self.ready_at = 0.0
         self.checked_at = 0.0
+        self.guard_budget = BlockGuard(queue.budget)
         self.beats_failed = 0
         self.ladder = Ladder()
         self.guard = ConnectorGuard()
@@ -104,31 +115,29 @@ class Controller:
 
     def _create(self, block_id: int, now: float) -> None:
         block, budget = self.q.block(block_id), self.q.budget
+        pull_gb = self.q.pull_gb(block)
         try:
             raw = self.d.api.search(offer_query(disk_gb=DISK_GB))
             offers = rank_offers(
-                raw, minutes=block.minutes, pull_gb=budget.pull_gb, blacklist=self.f.blacklist()
+                raw, minutes=block.minutes, pull_gb=pull_gb, blacklist=self.f.blacklist()
             )
             if not offers:
                 self.d.alert(f"block {block_id}: no offer passes the filters; nothing created")
                 return
             best = offers[0]
-            cost = best.block_cost_usd(block.minutes, budget.pull_gb)
+            cost = best.block_cost_usd(block.minutes, pull_gb)
             check_floor(balance_usd=self.d.api.balance_usd(), cost_usd=cost, budget=budget)
-            bearer, env = new_instance_env()
-            write_secret(self.f.path("instance-secret.json"), bearer)
-            instance_id = self.d.api.create(
-                best.offer_id, template_id=self.d.template_id, disk_gb=DISK_GB, env=env
-            )
-        except BudgetError as err:
-            self.d.alert(f"block {block_id} not created: {err}")
+            instance_id = create_instance(
+                self.d.api, best.offer_id, template_id=self.d.template_id, disk_gb=DISK_GB,
+                secret=self.f.secret,
+            )  # fmt: skip
+            self.bearer = read_bearer(self.f.secret)
+        except (BudgetError, VastApiError) as err:
+            self.d.alert(sanitize(f"block {block_id} not created: {err}"))
             return
-        except VastApiError as err:
-            delete_secret(self.f.path("instance-secret.json"))
-            self.d.alert(f"block {block_id} not created: {err}")
-            return
-        self.inst, self.bearer = Instance(instance_id, best.machine_id, block_id), bearer
+        self.inst = Instance(instance_id, best.machine_id, block_id)
         self.f.save_instance(self.inst)
+        self.guard_budget.start(now)
         self._go(State.CREATING, now)
 
     def _booting(self, now: float) -> None:
@@ -142,10 +151,11 @@ class Controller:
             self.state = State.BOOTING
 
     def _pulling(self, now: float) -> None:
-        assert self.inst is not None and self.bearer is not None  # noqa: S101
+        assert self.inst is not None  # noqa: S101
+        assert self.bearer is not None  # noqa: S101
         try:
             self.d.ready(self.bearer)
-        except JudgeDigestStop as err:
+        except JudgeDigestError as err:
             self._breaker(str(err), now)
             return
         except ReadyError as err:
@@ -183,8 +193,11 @@ class Controller:
             self._go(State.READY, now)
 
     def _serving(self, now: float) -> None:
-        assert self.inst is not None and self.bearer is not None  # noqa: S101
+        assert self.inst is not None  # noqa: S101
+        assert self.bearer is not None  # noqa: S101
         if now - self.checked_at >= CONNECTOR_EVERY_S and not self._connectors_ok(now):
+            return
+        if not self._within_budget(now):
             return
         self.d.set_bearer(self.bearer)
         if not self._health(now):
@@ -198,8 +211,30 @@ class Controller:
         if not busy and now - last >= self.q.budget.idle_min * 60:
             self._finish(now)
 
+    def _within_budget(self, now: float) -> bool:
+        assert self.inst is not None  # noqa: S101
+        res = self.guard_budget.check(
+            now, self.q.block(self.inst.block).minutes, self.d.api.balance_usd
+        )
+        if res.stop:
+            self._stop_block(res.alert or "budget", now)
+            return False
+        if res.alert:
+            self.d.alert(sanitize(f"block {self.inst.block}: {res.alert}"))
+        return True
+
+    def _stop_block(self, reason: str, now: float) -> None:
+        """Destroy now; the block stays not done and nothing is recreated (owner decides)."""
+        assert self.inst is not None  # noqa: S101
+        block = self.inst.block
+        self.d.alert(sanitize(f"STOP block {block}: {reason}; destroying, block NOT done"))
+        self._teardown(now)
+        self.inst = None
+        self._go(State.IDLE, now)
+
     def _health(self, now: float) -> bool:
-        assert self.inst is not None and self.bearer is not None  # noqa: S101
+        assert self.inst is not None  # noqa: S101
+        assert self.bearer is not None  # noqa: S101
         failures = self.f.take_job_failures()
         self.beats_failed = 0 if self.d.heartbeat(self.bearer) else self.beats_failed + 1
         if self.beats_failed >= HEARTBEAT_FAILURES:
@@ -220,7 +255,7 @@ class Controller:
         self._go(State.DESTROYING, now)
         self.d.set_bearer(None)
         gone = self.d.teardown(self.inst.instance_id, self.d.api.endpoints(self.inst.instance_id))
-        delete_secret(self.f.path("instance-secret.json"))
+        delete_secret(self.f.secret)
         if not gone:
             self.d.alert("destroy NOT confirmed by the Vast API: check the console now")
         self.f.clear_instance()
@@ -247,7 +282,7 @@ class Controller:
         if self.ladder.on_recreate_failed() is Action.BREAKER:
             self._go(State.BREAKER, now)
             self.d.alert(
-                f"BREAKER: 2 failed recreates in a row; block {block} failed, nothing more is created"
+                f"BREAKER: 2 failed recreates in a row; block {block} failed, nothing is created"
             )
             return
         self._go(State.IDLE, now)

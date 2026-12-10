@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from typing import Any
 
 import gpu_catalogue as cat
-
 from vast.http_json import Transport
 
 
@@ -20,7 +19,7 @@ class ReadyError(RuntimeError):
     """The instance is not ready; the ladder decides what happens next."""
 
 
-class JudgeDigestStop(ReadyError):
+class JudgeDigestError(ReadyError):
     """The judge digest differs from the pinned one: stop and report, never retry elsewhere."""
 
 
@@ -94,8 +93,8 @@ def check_digests(authed: Transport, serve: ServeSet) -> None:
         if got == pinned:
             continue
         if role == "judge":
-            msg = f"STOP: judge {tag} digest differs from the pinned one; report before any judged run"
-            raise JudgeDigestStop(msg)
+            msg = f"STOP: judge {tag} digest differs from the pin; report before any judged run"
+            raise JudgeDigestError(msg)
         msg = f"{tag}: digest differs from the catalogue pin"
         raise ReadyError(msg)
 

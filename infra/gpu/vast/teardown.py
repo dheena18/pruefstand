@@ -41,7 +41,7 @@ def copy_log(remote: Remote, dest_dir: Path, stamp: str) -> Path | None:
 def destroy_and_confirm(
     api: Destroyer, instance_id: int, *, sleep: Callable[[float], None], polls: int
 ) -> bool:
-    """Destroy (up to :data:`DESTROY_TRIES` tries), then poll until gone; False if never confirmed."""
+    """Destroy (up to :data:`DESTROY_TRIES` tries), then poll until gone; False if unconfirmed."""
     for _ in range(DESTROY_TRIES):
         try:
             api.destroy(instance_id)

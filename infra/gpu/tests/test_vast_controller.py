@@ -1,16 +1,18 @@
 """The controller state machine end to end with recorded side effects (D1512, D1514)."""
 
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
+from vast.block_guard import BUDGET_EVERY_S
 from vast.budget import load_queue
 from vast.connectors import Verdict
 from vast.controller import BOOT_TIMEOUT_S, Controller, Deps
 from vast.controller_files import Files
 from vast.controller_state import State
-from vast.ready import JudgeDigestStop, ReadyError
-from vast.vast_api import Endpoints
+from vast.ready import JudgeDigestError, ReadyError
+from vast.vast_api import Endpoints, VastApiError
 
 QUEUE = load_queue(Path(__file__).resolve().parents[1] / "vast" / "queue.yaml")
 TEMPLATE = "0123456789abcdef0123456789abcdef"
@@ -42,14 +44,22 @@ class World:
         self.beat_ok = True
         self.bearer: str | None = None
         self.activity: float | None = None
+        self.create_error: Exception | None = None
+        self.queries: list[dict[str, object]] = []
 
     def balance_usd(self) -> float:
         return self.balance
 
+    def forwarder_bearer(self) -> str | None:
+        return self.bearer
+
     def search(self, query: dict[str, object]) -> list[dict[str, object]]:
+        self.queries.append(query)
         return list(self.offers)
 
     def create(self, offer_id: int, *, template_id: str, disk_gb: int, env: dict[str, str]) -> int:
+        if self.create_error is not None:
+            raise self.create_error
         self.created.append((offer_id, env))
         return 1000 + len(self.created)
 
@@ -84,6 +94,10 @@ def world(tmp_path: Path) -> World:
     return World(tmp_path)
 
 
+def _st(ctl: Controller) -> State:
+    return ctl.state  # a call, so mypy does not narrow the state across ticks
+
+
 def _ctl(world: World) -> Controller:
     return Controller(world.deps(), QUEUE, world.files)
 
@@ -92,24 +106,26 @@ def test_a_block_runs_from_request_to_destroy(world: World) -> None:
     ctl = _ctl(world)
     world.files.request(1)
     ctl.tick(0)
-    assert ctl.state is State.CREATING
+    assert _st(ctl) is State.CREATING
     ((offer, env),) = world.created
     assert offer == 1  # cheapest
-    secret = world.files.path("instance-secret.json")
-    assert secret.exists()
+    secret = world.files.secret
+    assert secret == world.files.root / "secret" / "instance-secret.json"
+    assert secret.stat().st_mode & 0o777 == 0o600
+    assert secret.parent.stat().st_mode & 0o777 == 0o700
     assert env["WEB_PASSWORD"] in secret.read_text("utf-8")
     ctl.tick(60)
-    assert ctl.state is State.PULLING
+    assert _st(ctl) is State.PULLING
     ctl.tick(120)
-    assert ctl.state is State.READY
+    assert _st(ctl) is State.READY
     assert world.bearer == env["WEB_PASSWORD"]
     ctl.tick(120 + 9 * 60)
-    assert ctl.state is State.READY  # 9 idle minutes
+    assert _st(ctl) is State.READY  # 9 idle minutes
     ctl.tick(120 + 10 * 60)
-    assert ctl.state is State.IDLE
+    assert _st(ctl) is State.IDLE
     assert world.torn == [1001]
     assert not secret.exists()
-    assert world.bearer is None
+    assert world.forwarder_bearer() is None
     assert world.files.done() == {1}
 
 
@@ -120,15 +136,13 @@ def test_a_running_job_or_recent_call_keeps_the_instance(world: World, tmp_path:
         ctl.tick(t)
     lease = world.files.path("leases")
     lease.mkdir()
-    import os
-
     (lease / str(os.getpid())).touch()
     ctl.tick(120 + 30 * 60)
-    assert ctl.state is State.RUNNING
+    assert _st(ctl) is State.RUNNING
     (lease / str(os.getpid())).unlink()
     world.activity = 120 + 30 * 60
     ctl.tick(120 + 35 * 60)
-    assert ctl.state is State.READY
+    assert _st(ctl) is State.READY
 
 
 def test_below_the_floor_nothing_is_created(world: World) -> None:
@@ -136,7 +150,7 @@ def test_below_the_floor_nothing_is_created(world: World) -> None:
     ctl = _ctl(world)
     world.files.request(1)
     ctl.tick(0)
-    assert ctl.state is State.IDLE
+    assert _st(ctl) is State.IDLE
     assert world.created == []
     assert "floor" in world.alerts[-1]
 
@@ -155,23 +169,23 @@ def test_boot_timeout_blacklists_and_recreates_then_breaks(world: World) -> None
     world.files.request(1)
     ctl.tick(0)
     ctl.tick(60)
-    assert ctl.state is State.BOOTING
+    assert _st(ctl) is State.BOOTING
     ctl.tick(BOOT_TIMEOUT_S + 61)
     assert world.files.blacklist() == {11}
     assert [o for o, _ in world.created] == [1, 2]  # recreated on the next offer
     ctl.tick(2 * BOOT_TIMEOUT_S + 200)
-    assert ctl.state is State.BREAKER
+    assert _st(ctl) is State.BREAKER
     assert world.files.blacklist() == {11, 12}
     assert any("BREAKER" in a for a in world.alerts)
 
 
 def test_a_judge_digest_stop_never_recreates(world: World) -> None:
-    world.ready_errors = [JudgeDigestStop("STOP: judge digest differs")]
+    world.ready_errors = [JudgeDigestError("STOP: judge digest differs")]
     ctl = _ctl(world)
     world.files.request(1)
     for t in (0, 60, 120):
         ctl.tick(t)
-    assert ctl.state is State.BREAKER
+    assert _st(ctl) is State.BREAKER
     assert len(world.created) == 1
     assert world.torn == [1001]
 
@@ -182,7 +196,7 @@ def test_a_failed_ready_check_recreates_elsewhere(world: World) -> None:
     world.files.request(1)
     for t in (0, 60, 120):
         ctl.tick(t)
-    assert ctl.state is State.CREATING
+    assert _st(ctl) is State.CREATING
     assert [o for o, _ in world.created] == [1, 2]
     assert world.created[0][1] != world.created[1][1]  # a fresh password per instance
 
@@ -193,7 +207,7 @@ def test_a_rogue_connector_destroys_and_asks_for_rotation(world: World) -> None:
     world.files.request(1)
     for t in (0, 60, 120):
         ctl.tick(t)
-    assert ctl.state is State.BREAKER
+    assert _st(ctl) is State.BREAKER
     assert any("rotate tunnel token" in a for a in world.alerts)
     assert "192.0.2.5" not in " ".join(world.alerts)
 
@@ -204,15 +218,15 @@ def test_one_cf_api_failure_holds_two_destroy(world: World) -> None:
     world.files.request(1)
     for t in (0, 60, 120):
         ctl.tick(t)
-    assert ctl.state is State.DRAINING
+    assert _st(ctl) is State.DRAINING
     assert world.bearer is None
     ctl.tick(180)
-    assert ctl.state is State.READY
+    assert _st(ctl) is State.READY
     world.verdicts = [Verdict.API_ERROR, Verdict.API_ERROR]
     ctl.tick(180 + 10 * 60)
-    assert ctl.state is State.DRAINING
+    assert _st(ctl) is State.DRAINING
     ctl.tick(240 + 10 * 60)
-    assert ctl.state is State.BREAKER
+    assert _st(ctl) is State.BREAKER
     assert world.torn == [1001]
 
 
@@ -225,11 +239,11 @@ def test_job_failures_climb_the_ladder(world: World) -> None:
         world.files.signal_job_failed()
     ctl.tick(180)
     assert world.restarts == 1
-    assert ctl.state is State.READY
+    assert _st(ctl) is State.READY
     world.files.signal_job_failed()
     ctl.tick(240)
     assert world.files.blacklist() == {11}
-    assert ctl.state is State.CREATING
+    assert _st(ctl) is State.CREATING
 
 
 def test_three_missed_heartbeats_count_as_one_failure(world: World) -> None:
@@ -241,3 +255,62 @@ def test_three_missed_heartbeats_count_as_one_failure(world: World) -> None:
     for t in (180, 240, 300, 360, 420, 480, 540, 600, 660):
         ctl.tick(t)
     assert world.restarts == 1  # failures 1, 2 = retry; 3 = restart
+
+
+def _ready(world: World, block: int = 1) -> Controller:
+    ctl = _ctl(world)
+    world.files.request(block)
+    for t in (0, 60, 120):
+        ctl.tick(t)
+    assert _st(ctl) is State.READY
+    return ctl
+
+
+def test_a_failed_create_leaves_no_secret(world: World) -> None:
+    world.create_error = VastApiError("create refused")
+    ctl = _ctl(world)
+    world.files.request(1)
+    ctl.tick(0)
+    assert _st(ctl) is State.IDLE
+    assert not world.files.secret.exists()
+    assert any("not created" in a for a in world.alerts)
+
+
+def test_the_bake_off_block_is_costed_with_its_own_pull_size(world: World) -> None:
+    # block 1 pulls 66 GB; at 0.02 USD/GB that is 1.32 USD of bandwidth on top of the hourly price
+    world.offers = [{**_offer(1, 11, 0.5), "inet_down_cost": 0.02}]
+    world.balance = 3.6 + 0.5 * 165 / 60 + 1.0  # floor + hours, but less than the 66 GB pull
+    ctl = _ctl(world)
+    world.files.request(1)
+    ctl.tick(0)
+    assert world.created == []
+    assert any("below the floor" in a for a in world.alerts)
+
+
+def test_the_floor_reached_mid_block_destroys_without_marking_done(world: World) -> None:
+    ctl = _ready(world)
+    world.activity = 120 + BUDGET_EVERY_S  # busy enough that idle never ends the block
+    world.balance = 3.5  # EUR 2.92 < 3.00
+    ctl.tick(120 + BUDGET_EVERY_S)
+    assert _st(ctl) is State.IDLE
+    assert world.torn == [1001]
+    assert world.files.done() == frozenset()
+    assert any("floor" in a and "mid-block" in a for a in world.alerts)
+    assert len(world.created) == 1  # no recreate
+
+
+def test_an_overrunning_block_warns_then_stops(world: World) -> None:
+    ctl = _ready(world)
+    planned = QUEUE.block(1).minutes * 60
+    world.activity = 1.3 * planned
+    ctl.tick(1.3 * planned)
+    assert _st(ctl) is State.READY
+    assert sum("overrun" in a for a in world.alerts) == 1
+    world.activity = 1.5 * planned
+    ctl.tick(1.5 * planned)
+    assert sum("overrun" in a for a in world.alerts) == 1  # warned once
+    world.activity = 2 * planned
+    ctl.tick(2 * planned)
+    assert _st(ctl) is State.IDLE
+    assert world.files.done() == frozenset()
+    assert any("2x" in a for a in world.alerts)

@@ -15,8 +15,8 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 
-from vast.http_json import OPENER
 from vast.health import STUCK_CAP_S
+from vast.http_json import OPENER
 
 Sender = Callable[[str, str, bytes | None], tuple[int, bytes]]
 MAX_BODY = 8 * 1024 * 1024
@@ -99,7 +99,7 @@ def _handler(send: Sender, activity: Activity) -> type[BaseHTTPRequestHandler]:
         do_DELETE = do_PUT  # noqa: N815 - stdlib handler name
         do_HEAD = do_PUT  # noqa: N815 - stdlib handler name
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - stdlib name
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, ARG002 - stdlib override, logs nothing
             return
 
     return Handler

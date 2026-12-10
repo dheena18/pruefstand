@@ -3,8 +3,8 @@
 ``instance.json`` (0600: instance id, machine id, block; never an address), ``blacklist.json``
 (machine ids), ``done.json`` (finished blocks), ``request.json`` (a block the owner asked for),
 ``leases/<pid>`` (jobs running now; a lease whose process is gone is dropped) and ``signals/``
-(``job-failed`` marks from the lease wrapper). The state file and the instance secret have their
-own modules.
+(``job-failed`` marks from the lease wrapper). The state file and the instance secret
+(``secret/instance-secret.json``, D1514) have their own modules.
 """
 
 import json
@@ -53,6 +53,11 @@ class Files:
     def path(self, name: str) -> Path:
         """A file in the controller directory."""
         return self.root / name
+
+    @property
+    def secret(self) -> Path:
+        """``secret/instance-secret.json``: the only file in a 0700 directory the proxy mounts."""
+        return self.root / "secret" / "instance-secret.json"
 
     def save_instance(self, inst: Instance) -> None:
         """Record the instance (0600)."""

@@ -2,8 +2,9 @@
 
 On Vast (ADR-0022) the GPU controller writes ``$PRUEFSTAND_DATA_ROOT/gpu/gpu-mem.json`` (override
 ``PRUEFSTAND_GPU_MEM``) every minute from ``nvidia-smi`` on the instance; :func:`snapshot` reads it
-and **fails loud** (:class:`VramUnavailable`) when it is missing, stale or empty, so a bench never
-records an empty VRAM row (D1512). :func:`parse_status` still reads the old cluster wrapper's CSV.
+and **fails loud** (:class:`VramUnavailableError`) when it is missing, stale or empty, so a bench
+never records an empty VRAM row (D1512). :func:`parse_status` still reads the old cluster
+wrapper's CSV.
 """
 
 import json
@@ -23,7 +24,10 @@ _FIGURE = re.compile(r"gpu\d+_(used|total)_mib")
 MAX_AGE_S = 180.0
 
 
-class VramUnavailable(RuntimeError):
+MALFORMED = "gpu-mem.json is malformed"
+
+
+class VramUnavailableError(RuntimeError):
     """No fresh GPU memory figures: the bench must not record a VRAM row."""
 
 
@@ -52,26 +56,28 @@ def snapshot(path: Path | None = None) -> dict[str, int]:
     """``gpuN_used_mib`` / ``gpuN_total_mib`` from the controller's file.
 
     Raises:
-        VramUnavailable: the file is missing, older than 3 min, malformed or holds no GPU.
+        VramUnavailableError: the file is missing, older than 3 min, malformed or holds no GPU.
     """
     chosen = path or _default_path()
     try:
         age = time.time() - chosen.stat().st_mtime
         raw = json.loads(chosen.read_text(encoding="utf-8"))
     except FileNotFoundError as err:
-        raise VramUnavailable("gpu-mem.json is missing; is the GPU controller READY?") from err
+        msg = "gpu-mem.json is missing; is the GPU controller READY?"
+        raise VramUnavailableError(msg) from err
     except (OSError, ValueError) as err:
-        raise VramUnavailable("gpu-mem.json is malformed") from err
+        raise VramUnavailableError(MALFORMED) from err
     if age > MAX_AGE_S:
         msg = f"gpu-mem.json is stale ({age:.0f} s old)"
-        raise VramUnavailable(msg)
+        raise VramUnavailableError(msg)
     if not isinstance(raw, dict):
-        raise VramUnavailable("gpu-mem.json is malformed")
+        raise VramUnavailableError(MALFORMED)
     figures = {k: v for k, v in raw.items() if _FIGURE.fullmatch(k)}
     if any(not isinstance(v, int) or isinstance(v, bool) for v in figures.values()):
-        raise VramUnavailable("gpu-mem.json is malformed")
+        raise VramUnavailableError(MALFORMED)
     if not figures:
-        raise VramUnavailable("gpu-mem.json holds no GPU figures")
+        msg = "gpu-mem.json holds no GPU figures"
+        raise VramUnavailableError(msg)
     return figures
 
 

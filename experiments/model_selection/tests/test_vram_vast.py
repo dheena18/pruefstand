@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 import pytest
-from model_selection.vram import VramUnavailable, snapshot
+from model_selection.vram import VramUnavailableError, snapshot
 
 GOOD = {
     "updated_at": 0,
@@ -42,12 +42,12 @@ def test_stale_empty_or_malformed_raises(
     tmp_path: Path, body: object, age_s: float, why: str
 ) -> None:
     path = _write(tmp_path / "gpu-mem.json", body, age_s)
-    with pytest.raises(VramUnavailable, match=why):
+    with pytest.raises(VramUnavailableError, match=why):
         snapshot(path)
 
 
 def test_a_missing_file_raises(tmp_path: Path) -> None:
-    with pytest.raises(VramUnavailable, match="missing"):
+    with pytest.raises(VramUnavailableError, match="missing"):
         snapshot(tmp_path / "nope.json")
 
 
