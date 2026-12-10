@@ -8,7 +8,7 @@ Usage (from the repository root, ``PYTHONPATH=infra/gate-executor/demo``)::
     python3 -m demo_cli record --state-dir D --tag T --digest G     -> note=
     python3 -m demo_cli pin|unpin --state-dir D                     -> note=
     python3 -m demo_cli disable|enable --state-dir D                -> disabled=, note=
-    python3 -m demo_cli status --state-dir D                        -> disabled=
+    python3 -m demo_cli status --state-dir D                        -> disabled=, digest=
 
 Exit 0 also when nothing is deployed (``action=none``); exit 2 on a usage or state error.
 """
@@ -64,7 +64,7 @@ def _logged(fetch: Fetch) -> Fetch:
     return run
 
 
-def _flag(value: bool) -> str:
+def _flag(*, value: bool) -> str:
     return "true" if value else "false"
 
 
@@ -75,7 +75,11 @@ def _kill_switch(args: argparse.Namespace, now: datetime) -> str:
     if args.command == "enable":
         demo_state.clear_disabled(args.state_dir)
         return _lines(disabled="false", note="demo enabled (kill switch removed)")
-    return _lines(disabled=_flag(demo_state.is_disabled(args.state_dir)))
+    current = demo_state.deployed(args.state_dir)
+    return _lines(
+        disabled=_flag(value=demo_state.is_disabled(args.state_dir)),
+        digest=current.digest if current else "",
+    )
 
 
 def _resolve(args: argparse.Namespace, fetch: Fetch, now: datetime) -> str:
@@ -93,7 +97,7 @@ def _resolve(args: argparse.Namespace, fetch: Fetch, now: datetime) -> str:
         digest=target.digest if target else "",
         previous=current.digest if current else "",
         previous_tag=current.tag if current else "",
-        disabled=_flag(off),
+        disabled=_flag(value=off),
         note=decision.note,
     )
 
@@ -101,7 +105,7 @@ def _resolve(args: argparse.Namespace, fetch: Fetch, now: datetime) -> str:
 def _run(args: argparse.Namespace, fetch: Fetch, now: datetime) -> str:
     if args.command == "guard":
         run, note = decide(args.event, args.schedule, args.mode, now)
-        return _lines(run=_flag(run), note=note)
+        return _lines(run=_flag(value=run), note=note)
     if args.command == "resolve":
         return _resolve(args, fetch, now)
     if args.command == "record":

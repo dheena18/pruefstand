@@ -80,6 +80,12 @@ def test_both_jobs_check_out_public_main_without_credentials() -> None:
         ("--certificate-identity ", "--certificate-identity-regexp ", "certificate-identity"),
         ("exec -T rag-demo touch /run/demo/disabled", "restart rag-demo", "/run/demo/disabled"),
         ("python3 -m demo_cli guard", "python3 -m demo_cli resolve", "demo-guard"),
+        (
+            "if: always() && steps.guard.outputs.run == 'true'",
+            "if: steps.guard.outputs.run == 'true'",
+            "re-apply the kill switch",
+        ),
+        ("demo_cli status --state-dir", "demo_cli unpin --state-dir", "re-apply the kill switch"),
         ("runs-on: [self-hosted, linux, a40]", "runs-on: ubuntu-24.04", "runs-on must include a40"),
     ],
 )
@@ -99,3 +105,13 @@ def test_verify_after_the_swap_fails() -> None:
     text = yaml.safe_dump(doc, sort_keys=False).replace("true:", "on:", 1)
     found = check_private_text(NAME, text)
     assert any("must precede the image swap" in f for f in found), found
+
+
+def test_the_kill_switch_is_recorded_before_the_flag_and_re_applied_last() -> None:
+    steps = _doc()["jobs"]["demo-deploy"]["steps"]
+    switch = next(s for s in steps if s.get("name") == "Kill switch")["run"]
+    assert switch.index('demo_cli "$MODE"') < switch.index("touch /run/demo/disabled")
+    last = steps[-1]
+    assert last["if"].startswith("always()")
+    assert "DEMO_ENABLED=false recreate" in last["run"]
+    assert "--no-deps rag-demo" in last["run"]

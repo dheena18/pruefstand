@@ -158,6 +158,13 @@ def _demo_deploy(job: Doc) -> list[str]:
         out.append("job demo-deploy: mode disable must touch /run/demo/disabled (UI13-11)")
     if "demo_cli guard" not in text:
         out.append("job demo-deploy: no demo-guard step")
+    last = steps(job)[-1] if steps(job) else {}
+    if not (
+        "always()" in str(last.get("if", ""))
+        and "demo_cli status" in str(last.get("run", ""))
+        and "touch /run/demo/disabled" in str(last.get("run", ""))
+    ):
+        out.append("job demo-deploy: the last step must re-apply the kill switch, if always()")
     return out
 
 

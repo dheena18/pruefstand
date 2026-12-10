@@ -9,9 +9,12 @@ name: demo-nightly
 # browser_download_url, a pin.json in force wins, nothing to do when the digest already runs; otherwise cosign
 # verify (release identity at that tag) BEFORE any use, pull by digest, swap rag-demo, (re)start cloudflared, smoke
 # against vars.DEMO_API_URL; a failed swap or smoke restores the previous digest. No GH_TOKEN, no secret, no artefact.
-# State: /var/lib/pruefstand/demo/{pin.json,deployed.json}, written only by this workflow (CLAUDE.md section 1 rule 8).
-# Dispatch modes: deploy (default) | pin (the deploy before the current one, 14 days) | unpin | disable | enable
-# (kill switch: the flag file /run/demo/disabled inside rag-demo, no restart).
+# State: /var/lib/pruefstand/demo/{pin.json,deployed.json,disabled.json}, written only by this workflow (CLAUDE.md
+# section 1 rule 8). Dispatch modes: deploy (default) | pin (the deploy before the current one, 14 days) | unpin |
+# disable | enable. Kill switch: disabled.json is the source of truth (the flag file /run/demo/disabled lives on a
+# tmpfs that every recreate and reboot empties). While it is set, resolve deploys nothing (not even a pin), every
+# run of this workflow re-applies the flag, and `disable` recreates rag-demo once with DEMO_ENABLED=false so that a
+# reboot keeps the demo off; `enable` recreates it without (D1402).
 # demo-e2e: the Try-it e2e of T8.4 on its own project (never the public rag-demo); informational.
 on:
   schedule:
@@ -79,12 +82,14 @@ jobs:
           MODE: ${{ steps.mode.outputs.mode }}
         run: |
           set -euo pipefail
+          # The state record first (it survives every recreate), then the flag for an instant 503.
+          # `exec` needs no --env-file: it runs a command in the existing container, nothing is (re)created.
+          python3 -m demo_cli "$MODE" --state-dir "$STATE_DIR" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$MODE" = disable ]; then
             docker compose -p pruefstand-demo -f infra/deploy/demo/compose.yml --profile demo exec -T rag-demo touch /run/demo/disabled
           else
             docker compose -p pruefstand-demo -f infra/deploy/demo/compose.yml --profile demo exec -T rag-demo rm -f /run/demo/disabled
           fi
-          echo "kill switch: $MODE" >> "$GITHUB_STEP_SUMMARY"
       - name: Pin or unpin
         if: steps.guard.outputs.run == 'true' && (steps.mode.outputs.mode == 'pin' || steps.mode.outputs.mode == 'unpin')
         env:
@@ -145,6 +150,34 @@ jobs:
           docker compose -p pruefstand-demo --env-file "$DEMO_ENV_FILE" -f infra/deploy/demo/compose.yml \
             -f infra/deploy/demo/release.override.yml --profile demo --profile tunnel up -d --wait --no-build
           echo "deploy failed; restored $PREVIOUS_TAG ($PREVIOUS)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Kill switch from the state record (re-applied on every run, after any recreate)
+        if: always() && steps.guard.outputs.run == 'true'
+        env:
+          MODE: ${{ steps.mode.outputs.mode }}
+        run: |
+          set -euo pipefail
+          python3 -m demo_cli status --state-dir "$STATE_DIR" | tee ks.out
+          disabled="$(sed -n 's/^disabled=//p' ks.out)"
+          digest="$(sed -n 's/^digest=//p' ks.out)"
+          ps="$(docker compose -p pruefstand-demo -f infra/deploy/demo/compose.yml --profile demo ps -q rag-demo)"
+          if [ -z "$ps" ] || [ -z "$digest" ]; then
+            echo "kill switch: rag-demo is not running; disabled=$disabled kept in the state record" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          printf '%s' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+          export DEMO_IMAGE="$IMAGE@$digest"
+          recreate() {
+            docker compose -p pruefstand-demo --env-file "$DEMO_ENV_FILE" -f infra/deploy/demo/compose.yml \
+              -f infra/deploy/demo/release.override.yml --profile demo up -d --wait --no-build --no-deps rag-demo
+          }
+          if [ "$disabled" = true ]; then
+            # once on disable: the container env keeps DEMO_ENABLED=false across a reboot (the tmpfs flag does not)
+            if [ "$MODE" = disable ]; then DEMO_ENABLED=false recreate; fi
+            docker compose -p pruefstand-demo -f infra/deploy/demo/compose.yml --profile demo exec -T rag-demo touch /run/demo/disabled
+          elif [ "$MODE" = enable ]; then
+            recreate  # drops DEMO_ENABLED=false; the fresh tmpfs has no flag
+          fi
+          echo "kill switch: disabled=$disabled" >> "$GITHUB_STEP_SUMMARY"
 
   demo-e2e:
     name: demo-e2e

@@ -8,11 +8,11 @@ Both files live in the state directory ``/var/lib/pruefstand/demo`` and are writ
 * ``pin.json`` ``{tag, digest, until}``, written by ``pin_previous`` (dispatch ``mode: pin``: the
   deploy before the current one, for ``PIN_DAYS`` days) and removed by ``unpin``. A pin whose
   ``until`` is in the future wins over the latest release; an expired one is ignored;
-* ``disabled.json`` ``{since}``, the kill switch (dispatch ``mode: disable``, removed by ``enable``).
-  The flag file ``/run/demo/disabled`` sits on a tmpfs that every recreate (deploy, rollback,
-  reboot) empties, so this record is the source of truth: while it exists ``choose`` deploys
-  nothing and every ``demo-nightly.yml`` run re-applies the flag. A malformed record counts as
-  disabled (fail closed).
+* ``disabled.json`` ``{since}``, the kill switch (dispatch ``mode: disable``, removed by
+  ``enable``). The flag file ``/run/demo/disabled`` sits on a tmpfs that every recreate
+  (deploy, rollback, reboot) empties, so this record is the source of truth: while it exists
+  ``choose`` deploys nothing and every ``demo-nightly.yml`` run re-applies the flag. A
+  malformed record counts as disabled (fail closed).
 """
 
 import json
@@ -191,8 +191,9 @@ def is_disabled(state: Path) -> bool:
 def choose(
     outcome: Outcome, pin: Release | None, current: Release | None, *, disabled: bool = False
 ) -> Decision:
-    """Deploy the pin if any, else the demo-ready release, unless it already runs or the demo
-    is disabled (then nothing is deployed until ``enable``).
+    """Deploy the pin if any, else the demo-ready release, unless it already runs or is disabled.
+
+    While ``disabled`` nothing is deployed, not even a pin, until ``enable``.
 
     >>> d = "sha256:" + "a" * 64
     >>> choose(Outcome(Release("v1.0.0", d), "ok"), None, Release("v1.0.0", d)).action

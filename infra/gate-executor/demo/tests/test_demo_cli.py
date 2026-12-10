@@ -121,7 +121,7 @@ def test_disable_holds_every_deploy_until_enable(
     assert _cli(["disable", "--state-dir", state]) == 0
     assert _out(capsys) == {"disabled": "true", "note": "demo disabled (kill switch recorded)"}
     assert _cli(["status", "--state-dir", state]) == 0
-    assert _out(capsys) == {"disabled": "true"}
+    assert _out(capsys) == {"disabled": "true", "digest": ""}
     assert _cli(_resolve(tmp_path)) == 0
     out = _out(capsys)
     assert (out["action"], out["digest"], out["disabled"]) == ("none", "", "true")
@@ -130,3 +130,7 @@ def test_disable_holds_every_deploy_until_enable(
     assert _cli(_resolve(tmp_path)) == 0
     out = _out(capsys)
     assert (out["action"], out["digest"], out["disabled"]) == ("deploy", DIGEST, "false")
+    assert _cli(["record", "--state-dir", state, "--tag", "v0.1.0", "--digest", DIGEST]) == 0
+    capsys.readouterr()
+    assert _cli(["status", "--state-dir", state]) == 0
+    assert _out(capsys) == {"disabled": "false", "digest": DIGEST}
