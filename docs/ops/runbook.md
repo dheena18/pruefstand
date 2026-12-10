@@ -161,15 +161,18 @@ data root while its instance exists (D1513).
      `http://localhost:21434`, no Access;
    - a **read-only** API token (Account › Cloudflare Tunnel › Read), for the controller's rogue-connector check
      (one connector, `origin_ip` = the instance's public IP; D1513).
-4. `runner.env`: enter these through the hidden-prompt script (A3), never typed into a shell history. There is no
-   bearer token here:
-   - the tunnel hostname;
-   - the read-only Cloudflare API token;
-   - the Cloudflare account ID;
-   - the tunnel ID.
+4. `runner.env`: `infra/gate-executor/host/runner-env-keys.sh --vast` (A3, #304) asks with hidden prompts for each
+   missing value; never type them into a shell history. There is no bearer token here (it is per instance, D1513):
+   - `VAST_API_KEY` (step 1);
+   - `VAST_TEMPLATE_ID` (step 5);
+   - `PRUEFSTAND_GPU_TUNNEL_HOST`, the tunnel hostname;
+   - `PRUEFSTAND_CF_API_TOKEN`, the read-only Cloudflare token;
+   - `PRUEFSTAND_CF_ACCOUNT_ID`, the Cloudflare account ID;
+   - `PRUEFSTAND_CF_TUNNEL_ID`, the tunnel ID;
+   - `PRUEFSTAND_ALERT_TOKEN`, the controller's alert token.
 
-   Rotate the tunnel token at once after a suspicious or blacklisted host and at the end of the project, together
-   with the canary tokens (D1513).
+   Rotate the tunnel token at once after a suspicious or blacklisted host; at the end of the project rotate the
+   tunnel token and the canary tokens (D1513).
 5. Template `pruefstand-gpu` from the values in ADR-0022 item 1, with the loader's `LOADER_COMMIT` and
    `LOADER_SHA256` (A2).
 6. The controller service on the VM (A5). From then on, `$PRUEFSTAND_DATA_ROOT/gpu/controller.json` exists.
