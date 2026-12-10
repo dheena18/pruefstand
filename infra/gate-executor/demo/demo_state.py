@@ -7,7 +7,12 @@ Both files live in the state directory ``/var/lib/pruefstand/demo`` and are writ
   (oldest first, the last ``HISTORY`` deploys), written by ``record`` after a passed smoke;
 * ``pin.json`` ``{tag, digest, until}``, written by ``pin_previous`` (dispatch ``mode: pin``: the
   deploy before the current one, for ``PIN_DAYS`` days) and removed by ``unpin``. A pin whose
-  ``until`` is in the future wins over the latest release; an expired one is ignored.
+  ``until`` is in the future wins over the latest release; an expired one is ignored;
+* ``disabled.json`` ``{since}``, the kill switch (dispatch ``mode: disable``, removed by ``enable``).
+  The flag file ``/run/demo/disabled`` sits on a tmpfs that every recreate (deploy, rollback,
+  reboot) empties, so this record is the source of truth: while it exists ``choose`` deploys
+  nothing and every ``demo-nightly.yml`` run re-applies the flag. A malformed record counts as
+  disabled (fail closed).
 """
 
 import json
@@ -19,6 +24,7 @@ from resolve_demo_ready import DIGEST, TAG, Outcome, Release
 
 PIN = "pin.json"
 DEPLOYED = "deployed.json"
+DISABLED = "disabled.json"
 HISTORY = 20
 PIN_DAYS = 14
 MAX_BYTES = 1_000_000
@@ -160,13 +166,40 @@ def unpin(state: Path) -> bool:
     return True
 
 
-def choose(outcome: Outcome, pin: Release | None, current: Release | None) -> Decision:
-    """Deploy the pin if any, else the demo-ready release, unless it already runs.
+def set_disabled(state: Path, now: datetime) -> None:
+    """Record the kill switch (dispatch ``mode: disable``)."""
+    _write(state / DISABLED, {"since": now.isoformat()})
+
+
+def clear_disabled(state: Path) -> bool:
+    """Remove the kill-switch record; ``True`` if there was one."""
+    path = state / DISABLED
+    if not path.exists():
+        return False
+    path.unlink()
+    return True
+
+
+def is_disabled(state: Path) -> bool:
+    """Whether the kill switch is on; a malformed record counts as on (fail closed)."""
+    try:
+        return _read(state / DISABLED) is not None
+    except StateError:
+        return True
+
+
+def choose(
+    outcome: Outcome, pin: Release | None, current: Release | None, *, disabled: bool = False
+) -> Decision:
+    """Deploy the pin if any, else the demo-ready release, unless it already runs or the demo
+    is disabled (then nothing is deployed until ``enable``).
 
     >>> d = "sha256:" + "a" * 64
     >>> choose(Outcome(Release("v1.0.0", d), "ok"), None, Release("v1.0.0", d)).action
     'none'
     """
+    if disabled:
+        return Decision("none", None, f"demo disabled (kill switch); no deploy; {outcome.note}")
     target = pin if pin is not None else outcome.release
     note = outcome.note if pin is None else f"pinned to {pin.tag} ({outcome.note})"
     if target is None:
