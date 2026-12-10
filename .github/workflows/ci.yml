@@ -1,7 +1,8 @@
 name: ci
 
 # Tier 0 (ADR-0005, docs/engineering/ci-cd.md section 1.1): hosted runners only, no secrets, no path
-# filters (every job here is part of the required check `ci / check`).
+# filters (every job in `check`'s needs is part of the required check `ci / check`; `quickstart` (T9.2) is not
+# and decides inside its Plan step whether to run).
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]  # `edited` re-checks a corrected PR title
@@ -264,6 +265,76 @@ jobs:
           fi
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$NEEDS" | jq -e 'all(.[]; .result == "success")' > /dev/null
+
+  # T9.2 S4: the README quickstart, verbatim, on two fresh images against the real stack. NOT in `check`'s needs:
+  # runs on push to main and on PRs touching the quickstart sources; any other PR exits early with success.
+  quickstart:
+    name: quickstart (${{ matrix.name }})
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: python-3.12-slim
+            image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+          - name: ubuntu-24.04
+            image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2  # a PR checkout is the merge commit: HEAD^1 is the base tip
+          persist-credentials: false
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          PATHS: '^(README\.md|packages/pruefstand/src/pruefstand/examples/|examples/|datasets/fixtures/|scripts/docs/|\.github/workflows/ci\.yml$)|(^|/)pyproject\.toml$'
+        run: |
+          run=true
+          if [ "$EVENT" = pull_request ] && ! git diff --name-only HEAD^1 HEAD | grep -Eq "$PATHS"; then
+            run=false
+            echo "No quickstart source changed: nothing to run." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        if: steps.plan.outputs.run == 'true'
+        with:
+          version: "0.13.6"
+          enable-cache: true
+      - name: Build the wheel and extract the README quickstart
+        if: steps.plan.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          uv build --wheel --package pruefstand -o /tmp/qs/dist
+          wheel=$(ls /tmp/qs/dist/*.whl)
+          python3 scripts/docs/extract_quickstart.py --install-from "$wheel" > /tmp/qs/quickstart.sh
+          cp scripts/docs/quickstart_leg.sh /tmp/qs/
+          cat /tmp/qs/quickstart.sh
+      - name: Run the quickstart in a fresh ${{ matrix.name }} container
+        if: steps.plan.outputs.run == 'true'
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          # The fresh image gets only what the README requires: Docker (the runner's CLI and compose plugin and the
+          # host daemon's socket) and uv. /tmp/qs has the same path inside and outside, so compose bind mounts resolve.
+          docker run --rm --network host \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$(command -v docker)":/usr/local/bin/docker:ro \
+            -v /usr/libexec/docker/cli-plugins:/usr/libexec/docker/cli-plugins:ro \
+            -v "$(command -v uv)":/usr/local/bin/uv:ro \
+            -v /tmp/qs:/tmp/qs -w /tmp/qs \
+            "$IMAGE" bash /tmp/qs/quickstart_leg.sh /tmp/qs/quickstart.sh
+      - name: Tear down the stack
+        if: always() && steps.plan.outputs.run == 'true'
+        run: |
+          if [ -d /tmp/qs/demo ]; then
+            (cd /tmp/qs/demo && docker compose logs --tail=100 && docker compose down -v) || true
+          fi
 
   # Schedule-only jobs: informational, not in `check`'s needs (R9-13), free hosted minutes.
   simulation-full:
