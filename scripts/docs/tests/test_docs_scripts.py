@@ -13,7 +13,9 @@ from docs.sync_readme import BEGIN, END, PENDING, ReadmeError, synced, table
 REPO = Path(__file__).resolve().parents[3]
 README = (REPO / "README.md").read_text(encoding="utf-8")
 # runbook §9 records the production URL on a line of its own once the first deploy is live (T8.5)
-PRODUCTION = re.compile(r"^\*\*Production:\*\* https://dheena18\.github\.io/pruefstand/", re.MULTILINE)
+PRODUCTION = re.compile(
+    r"^\*\*Production:\*\* https://dheena18\.github\.io/pruefstand/", re.MULTILINE
+)
 
 
 def test_readme_never_mentions_a_run_gate_label() -> None:
@@ -70,7 +72,9 @@ def test_sync_readme_replaces_the_region_and_check_mode_sees_drift(tmp_path: Pat
     with pytest.raises(ReadmeError):
         synced("no markers", "new")
     (tmp_path / "results" / "rq3").mkdir(parents=True)
-    (tmp_path / "results" / "rq3" / "table.md").write_text("| a |\n| - |\n| 1 |\n", encoding="utf-8")
+    (tmp_path / "results" / "rq3" / "table.md").write_text(
+        "| a |\n| - |\n| 1 |\n", encoding="utf-8"
+    )
     assert table(tmp_path).startswith("| a |")
     assert table(tmp_path / "missing") == PENDING
     assert synced(README, table(REPO)) == README  # the committed README is in step

@@ -44,7 +44,9 @@ def quickstart_config(source: str) -> str:
     Raises:
         ValueError: a line to replace is missing from the source (the example changed shape).
     """
-    lines = [line for line in source.splitlines(keepends=True) if "yaml-language-server" not in line]
+    lines = [
+        line for line in source.splitlines(keepends=True) if "yaml-language-server" not in line
+    ]
     text = "".join(lines)
     for old, new in REPLACEMENTS:
         if old not in text:

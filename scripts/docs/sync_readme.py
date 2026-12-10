@@ -62,7 +62,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     if args.check:
         if new != text:
-            print(f"sync_readme: README results differ from {SOURCE}; run scripts/docs/sync_readme.py", file=sys.stderr)
+            print(
+                f"sync_readme: README results differ from {SOURCE}; run scripts/docs/sync_readme.py",
+                file=sys.stderr,
+            )
             return 1
         print("sync_readme: in step")
         return 0
