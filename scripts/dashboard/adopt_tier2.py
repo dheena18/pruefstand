@@ -18,11 +18,16 @@ import argparse
 import json
 import shutil
 import sys
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import get_args
 
 from pruefstand.core.models.run import RunManifest
+
+if __package__ in (None, ""):  # run as `python scripts/dashboard/adopt_tier2.py`
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from dashboard.heldout_scan import leaked_files  # needs the sys.path line above
 
 REPO = Path(__file__).resolve().parents[2]
 RAW = REPO / "apps" / "dashboard" / "fixtures" / "raw"
@@ -66,21 +71,15 @@ def heldout_values(registry: Path) -> set[str]:
         msg = f"{registry.name}: no canaries list"
         raise AdoptError(msg)
     keys = ("forbidden_answer", "token", "doc_id")
-    return {str(e[k]) for e in entries if isinstance(e, dict) for k in keys if e.get(k)}
-
-
-def leaked(run_dir: Path, values: Iterable[str]) -> list[str]:
-    """``file: value`` for each secret found in any file of ``run_dir`` (bytes, any format)."""
-    wanted = [(v, v.encode()) for v in sorted(set(values))]
-    found = []
-    for path in sorted(p for p in run_dir.rglob("*") if p.is_file()):
-        body = path.read_bytes()
-        found += [f"{path.relative_to(run_dir)}: {v}" for v, raw in wanted if raw in body]
-    return found
+    values = {str(e[k]) for e in entries if isinstance(e, dict) for k in keys if e.get(k)}
+    if not values:
+        msg = f"{registry.name}: no held-out values"
+        raise AdoptError(msg)
+    return values
 
 
 def problems(
-    role: str, run_dir: Path, *, stacks: Collection[str], heldout: Iterable[str]
+    role: str, run_dir: Path, *, stacks: Collection[str], heldout: Collection[str]
 ) -> list[str]:
     """Why ``run_dir`` cannot be ``role`` (empty: it can)."""
     status, hard, _ = ROLES[role]
@@ -98,8 +97,7 @@ def problems(
     hard_fails = listed if isinstance(listed, list) else []
     if bool(hard_fails) != hard:
         found.append(f"{len(hard_fails)} hard fails, expected {'some' if hard else 'none'}")
-    secrets = leaked(run_dir, heldout)
-    found += [f"held-out canary in {hit.split(':', 1)[0]}" for hit in secrets]  # never the value
+    found += [f"held-out canary in {name}" for name in leaked_files(run_dir, heldout)]
     return found
 
 
@@ -108,14 +106,20 @@ def adopt(
     role: str,
     run_dir: Path,
     *,
+    heldout: Collection[str],
     stacks: Collection[str] = TIER2_STACKS,
-    heldout: Iterable[str] = (),
 ) -> str:
     """Check ``run_dir`` for ``role``, copy it into ``raw`` and record it; return its run id.
 
+    ``heldout`` is the non-empty set of held-out values (``heldout_values``) that must not occur.
+
     Raises:
-        AdoptError: an unknown role, or the run does not fit it (all reasons in the message).
+        AdoptError: an unknown role, an empty ``heldout``, or the run does not fit the role (all
+            reasons in the message; file names only, never a value).
     """
+    if not any(heldout):
+        msg = "empty held-out value set: refusing to adopt without a canary check"
+        raise AdoptError(msg)
     if role not in ROLES:
         msg = f"unknown role {role!r}; known: {sorted(ROLES)}"
         raise AdoptError(msg)
