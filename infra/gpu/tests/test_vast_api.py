@@ -1,0 +1,100 @@
+"""The controller's Vast REST client (ADR-0022 item 5). A recording transport, no network."""
+
+from typing import Any
+
+import pytest
+from vast.vast_api import VastApi, VastApiError, check_api_key, check_template_id
+
+KEY = "k" * 64
+TEMPLATE = "0123456789abcdef0123456789abcdef"
+
+
+class Recorder:
+    """Answers each (method, path) from a table and records the calls."""
+
+    def __init__(self, replies: dict[tuple[str, str], tuple[int, Any]]) -> None:
+        self.replies = replies
+        self.calls: list[tuple[str, str, Any]] = []
+
+    def __call__(self, method: str, path: str, body: Any) -> tuple[int, Any]:
+        self.calls.append((method, path, body))
+        return self.replies[(method, path)]
+
+
+def _api(replies: dict[tuple[str, str], tuple[int, Any]]) -> tuple[VastApi, Recorder]:
+    rec = Recorder(replies)
+    return VastApi(rec), rec
+
+
+def test_balance_reads_the_credit() -> None:
+    api, rec = _api({("GET", "/users/current/"): (200, {"credit": 12.5, "email": "x"})})
+    assert api.balance_usd() == 12.5
+    assert rec.calls == [("GET", "/users/current/", None)]
+
+
+def test_search_posts_the_query_and_returns_offers() -> None:
+    api, rec = _api({("POST", "/bundles/"): (200, {"offers": [{"id": 1}]})})
+    assert api.search({"q": 1}) == [{"id": 1}]
+    assert rec.calls[0][2] == {"q": 1}
+
+
+def test_create_uses_the_template_and_returns_the_contract() -> None:
+    api, rec = _api({("PUT", "/asks/42/"): (200, {"success": True, "new_contract": 777})})
+    assert api.create(42, template_id=TEMPLATE, disk_gb=100) == 777
+    body = rec.calls[0][2]
+    assert body == {
+        "client_id": "me",
+        "template_hash_id": TEMPLATE,
+        "disk": 100,
+        "label": "pruefstand-gpu",
+    }
+
+
+def test_status_and_gone() -> None:
+    api, _ = _api(
+        {
+            ("GET", "/instances/777/"): (200, {"instances": {"actual_status": "running"}}),
+            ("GET", "/instances/778/"): (200, {"instances": None}),
+            ("GET", "/instances/779/"): (404, {}),
+        }
+    )
+    assert api.status(777) == "running"
+    assert api.status(778) is None
+    assert api.is_gone(778)
+    assert api.is_gone(779)
+    assert not api.is_gone(777)
+
+
+def test_destroy_must_be_accepted() -> None:
+    api, rec = _api(
+        {
+            ("DELETE", "/instances/777/"): (200, {"success": True}),
+            ("DELETE", "/instances/9/"): (500, {}),
+        }
+    )
+    api.destroy(777)
+    assert rec.calls == [("DELETE", "/instances/777/", None)]
+    with pytest.raises(VastApiError, match="HTTP 500"):
+        api.destroy(9)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [(401, {}), (200, []), (200, {"credit": "x"}), (200, {"credit": True})],
+)
+def test_bad_replies_raise_without_echoing_the_body(reply: tuple[int, Any]) -> None:
+    api, _ = _api({("GET", "/users/current/"): reply})
+    with pytest.raises(VastApiError) as err:
+        api.balance_usd()
+    assert "email" not in str(err.value)
+
+
+def test_key_and_template_shapes() -> None:
+    assert check_api_key(KEY) == KEY
+    assert check_template_id(TEMPLATE) == TEMPLATE
+    for bad in ("", "short", "k" * 64 + " ", "k" * 63 + ";"):
+        with pytest.raises(ValueError, match="VAST_API_KEY"):
+            check_api_key(bad)
+    for bad in ("", TEMPLATE.upper(), TEMPLATE[:-1]):
+        with pytest.raises(ValueError, match="VAST_TEMPLATE_ID"):
+            check_template_id(bad)
