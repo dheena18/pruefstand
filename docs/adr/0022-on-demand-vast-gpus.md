@@ -44,9 +44,9 @@ on every route, and idle instances are destroyed after 10 minutes.
    tunnel token can impersonate only the GPU endpoint (D1513, D1514). The VM never uses the instance's public IP; the host's
    public 21434 mapping exists but is bearer-protected like the tunnel (proved on the first instance).
    - `llm-proxy` (candidate path) forwards to `https://$PRUEFSTAND_GPU_TUNNEL_HOST` and adds the bearer itself
-     (A4); the candidate never sees the token. The orchestrator reads the current instance's bearer from the
-     controller's `gpu/instance-secret.json` at the start of each attempt and passes it into the proxy's env
-     (D1514); the controller never restarts containers.
+     (A4); the candidate never sees the token. The proxy reads the current instance's bearer per request from
+     the controller's `gpu/secret/instance-secret.json` through a read-only bind mount (D1514, D1510); the
+     controller never restarts containers.
    - Trusted VM-side callers (judge, bench, index) keep `OLLAMA_GPU0_URL` / `OLLAMA_GPU1_URL` =
      `http://127.0.0.1:11434`, now served by the controller's loopback forwarder, which adds the bearer (A5). Code
      and `endpoints.yaml` stay unchanged.
