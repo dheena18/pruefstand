@@ -1,5 +1,6 @@
 """T7.2 S3c (P3.3): true effect per statistical mutation, matched BASE runs, should-detect CSV."""
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +10,7 @@ from rq3.score import Decision, summarise
 from rq3.true_effect import (
     ReferencePair,
     TrueEffect,
+    check_matched_bases,
     pooled_drops,
     read_should_detect,
     reference_metric,
@@ -26,13 +28,11 @@ CASES = [make_case(i, cluster=i // 2) for i in range(80)]  # 40 clusters x 2
 METRIC = "context_recall"
 
 
-def run(run_id: str, values: list[float | None]) -> RunResults:
+def run(run_id: str, values: Sequence[float | None]) -> RunResults:
     return make_run(run_id, CASES, {METRIC: values})
 
 
-def pairs(
-    mutation: str, drop: float, *, seeds: tuple[int, ...] = (1, 2, 3)
-) -> list[ReferencePair]:
+def pairs(mutation: str, drop: float, *, seeds: tuple[int, ...] = (1, 2, 3)) -> list[ReferencePair]:
     return [
         ReferencePair(
             mutation=mutation,
@@ -65,7 +65,8 @@ def test_delta_true_is_the_mean_over_seeds_with_a_bootstrap_ci() -> None:
     ]
     r = effect(ps)
     assert r.delta_true == pytest.approx(0.06)
-    assert r.ci_low <= r.delta_true <= r.ci_high
+    assert r.ci_low == pytest.approx(0.06)
+    assert r.ci_high == pytest.approx(0.06)
     assert r.should_detect
     assert r.base_run_ids == ("M01-base-1", "M01-base-2", "M01-base-3")
 
@@ -92,8 +93,6 @@ def test_each_reference_pair_needs_its_own_matched_base_run() -> None:
 
 
 def test_a_base_run_reused_across_mutations_is_refused() -> None:
-    from rq3.true_effect import check_matched_bases
-
     a, b = pairs("M01", 0.08), pairs("M02", 0.08)
     b[0] = b[0].model_copy(update={"base": a[0].base})
     with pytest.raises(ConfigError, match="shared"):
