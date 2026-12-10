@@ -1,8 +1,9 @@
 # Prüfstand
 
-Prüfstand is an open-source release gate for German-language RAG: it tests every prompt, model or
-retrieval change on a pull request and blocks the merge only when quality really drops or data leaks
-between tenants. Tests use real models and a real stack (no fake LLM, no fake target); free providers only.
+**A release gate for German-language RAG.** Prüfstand tests every prompt, model or retrieval change on a pull
+request against a real stack and blocks the merge only when quality really drops or data leaks between tenants.
+No fake LLM, no fake target, free model providers only. The quickstart is in the repository
+[README](https://github.com/dheena18/pruefstand#quickstart).
 
 | Start here | What it is |
 | --- | --- |
