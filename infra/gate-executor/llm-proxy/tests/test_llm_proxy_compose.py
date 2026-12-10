@@ -79,10 +79,12 @@ def _stub(bin_dir: Path, name: str, body: str) -> None:
     path.chmod(0o755)
 
 
-def _exec_stack(tmp_path: Path, uid: str, *args: str) -> subprocess.CompletedProcess[str]:
+def _exec_stack(
+    tmp_path: Path, uid: str, *args: str, user: str = "pruefstand"
+) -> subprocess.CompletedProcess[str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    _stub(bin_dir, "id", f'[ "$1" = -u ] && echo {uid} || echo 4321')
+    _stub(bin_dir, "id", f'case "$1" in -u) echo {uid};; -un) echo {user};; *) echo 4321;; esac')
     _stub(bin_dir, "docker", 'echo "uid=$PRUEFSTAND_UID gid=$PRUEFSTAND_GID argv=$*"')
     env = {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
     bash = shutil.which("bash")
@@ -101,10 +103,13 @@ def test_exec_stack_passes_the_callers_ids_on_every_compose_call(tmp_path: Path)
     assert out.endswith("compose.executor.yml up -d")
 
 
-@pytest.mark.parametrize(("uid", "args", "code"), [("0", ["up"], 2), ("1234", [], 64)])
-def test_exec_stack_refuses_root_and_bare_calls(
-    tmp_path: Path, uid: str, args: list[str], code: int
+@pytest.mark.parametrize(
+    ("uid", "user", "args", "code"),
+    [("0", "root", ["up"], 2), ("1000", "owner", ["up"], 2), ("1234", "pruefstand", [], 64)],
+)
+def test_exec_stack_refuses_root_other_users_and_bare_calls(
+    tmp_path: Path, uid: str, user: str, args: list[str], code: int
 ) -> None:
-    proc = _exec_stack(tmp_path, uid, *args)
+    proc = _exec_stack(tmp_path, uid, *args, user=user)
     assert proc.returncode == code
     assert "uid=" not in proc.stdout
