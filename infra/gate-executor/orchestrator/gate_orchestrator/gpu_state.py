@@ -73,7 +73,7 @@ def read_gpu_state(path: Path, now: datetime) -> GpuState:
     """Read the controller state at ``now`` (aware); never raises.
 
     >>> read_gpu_state(Path("/nonexistent/controller.json"), datetime.now().astimezone())
-    GpuState(online=False, detail='gpu offline (no controller state)')
+    GpuState(online=False, detail='gpu offline (no controller state)', stale=False)
     """
     parsed = _parse(path, now)
     if isinstance(parsed, str):
