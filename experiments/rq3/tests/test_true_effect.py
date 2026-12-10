@@ -106,7 +106,8 @@ def test_a_base_run_reused_across_mutations_is_refused() -> None:
 
 @pytest.mark.parametrize("seeds", [(1, 2), (1, 2, 3, 4), (1, 1, 2)])
 def test_the_pre_registered_three_distinct_seeds_are_required(seeds: tuple[int, ...]) -> None:
-    with pytest.raises(ConfigError, match="seeds"):
+    # a repeated seed also repeats the run ids, which the matched-BASE check refuses first
+    with pytest.raises(ConfigError, match=r"seeds|shared"):
         effect(pairs("M01", 0.08, seeds=seeds))
 
 

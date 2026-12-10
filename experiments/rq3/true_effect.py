@@ -221,10 +221,12 @@ def true_effect(
 
         >>> from testsupport.builders import make_case, make_run
         >>> cases = [make_case(i, cluster=i // 2) for i in range(80)]
-        >>> pairs = [ReferencePair(mutation="M01", seed=s,
-        ...     base=make_run(f"base-{s}", cases, {"context_recall": [0.8] * 80}),
-        ...     mutant=make_run(f"mut-{s}", cases, {"context_recall": [0.72] * 80}))
-        ...     for s in (1, 2, 3)]
+        >>> def run(run_id, seed, value):
+        ...     r = make_run(run_id, cases, {"context_recall": [value] * 80})
+        ...     manifest = r.manifest.model_copy(update={"seed": seed})
+        ...     return r.model_copy(update={"manifest": manifest})
+        >>> pairs = [ReferencePair(mutation="M01", seed=s, base=run(f"base-{s}", s, 0.8),
+        ...                        mutant=run(f"mut-{s}", s, 0.72)) for s in (1, 2, 3)]
         >>> r = true_effect(pairs, "context_recall", higher_is_better=True, max_drop=0.05,
         ...                 n_resamples=999, rng=np.random.default_rng(1234))
         >>> round(r.delta_true, 4), round(r.ci_low, 4), r.should_detect, r.n_cases, r.n_clusters
