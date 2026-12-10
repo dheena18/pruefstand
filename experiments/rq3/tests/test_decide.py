@@ -120,7 +120,7 @@ def test_a_corpus_mismatch_count_does_not_excuse_other_entries() -> None:
 
 
 def test_an_entry_is_scored_only_in_its_declared_tier() -> None:
-    with pytest.raises(ConfigError, match="X3.10"):
+    with pytest.raises(ConfigError, match=r"X3\.10"):
         rows(*runs(), "M01", tier="nightly")
 
 
