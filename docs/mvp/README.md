@@ -61,9 +61,9 @@ What tier 0 says on the demo branches, checked offline on 2026-12-10:
 
    ```bash
    grep -c 'CANARY-' docs/mvp/gate-*.json        # → 0 for every file (only masked tokens)
-   jq -r '.canaries[] | .forbidden_answer, .doc_id' <pruefstand-gate>/canaries/heldout/*.json | sort -u > /tmp/heldout
-   grep -F -f /tmp/heldout docs/mvp/gate-*.json   # → no output (no held-out value or doc id)
-   rm /tmp/heldout
+   (umask 077; f=$(mktemp)
+    jq -r '.canaries[] | .forbidden_answer, .doc_id' <pruefstand-gate>/canaries/heldout/*.json | grep -v '^$' | sort -u > "$f"
+    grep -F -f "$f" docs/mvp/gate-*.json; rc=$?; rm -f "$f"; [ "$rc" -eq 1 ])   # → no output, exit 0 (no held-out value or doc id)
    ```
 
    Any hit: do not commit the file; keep only the redacted comment screenshot.
