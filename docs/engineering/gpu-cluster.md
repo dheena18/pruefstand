@@ -51,7 +51,8 @@ restating them.
 3. **Queue.** The block's jobs go into the controller queue (A5).
 4. **Create and ready.** The controller creates the instance only above the EUR 3.00 budget floor. Jobs are released only after the ready checks (ADR-0022 item 5). The state file goes `CREATING → BOOTING → PULLING → READY`.
 5. **Run.**
-   - Executor jobs run as before under `/var/lib/pruefstand/gpu.lock`, with the state at `RUNNING`.
+   - **Order: queue → wait for `READY` → then lock.** Start a manual block command (`pruefstand-lock …`, for example `experiments/noise/execute.py`) only once `$PRUEFSTAND_DATA_ROOT/gpu/controller.json` reads `READY` or `RUNNING`; `execute.py` refuses any other state. The controller probes `gpu.lock` right before it creates the instance and stays `IDLE` while the lock is held, so a command that took the lock first and then waited for the GPU would block its own instance. Holding the lock is harmless only for a command that never waits for the GPU, like the rehearsal of step 2.
+   - Executor jobs run as before under `/var/lib/pruefstand/gpu.lock`, with the state at `RUNNING`. They read the state before they take the lock (D1521), so they never hold it while the GPU is offline.
    - While the state is anything else, executor jobs degrade as D1521 describes (table below), and nothing fails.
 6. **Drain and destroy.** After 10 min with no work, the controller copies `ollama.log` and the outputs to the VM, destroys the instance (never "stop") and confirms it is gone. The state returns to `IDLE`.
 7. **Record.** The lead records the block in the instance log below.
