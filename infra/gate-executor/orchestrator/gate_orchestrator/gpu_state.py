@@ -1,4 +1,4 @@
-"""Whether the on-demand GPU instance is usable now (D1521; contract: ADR-0020 / interfaces, A1).
+"""Whether the on-demand GPU instance is usable now (D1521; contract: ADR-0022 and interfaces.md).
 
 The GPU controller (``infra/gpu/vast/``) keeps one JSON file, by default
 ``$PRUEFSTAND_DATA_ROOT/gpu/controller.json`` (override ``PRUEFSTAND_GPU_STATE``), holding

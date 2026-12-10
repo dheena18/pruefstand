@@ -1,8 +1,10 @@
 """install_runner.sh and check-host.sh (T6.2a S9, D1090) with stubbed system commands."""
 
+import json
 import os
 import stat
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -32,7 +34,14 @@ def _bin(tmp: Path, overrides: dict[str, str]) -> Path:
     return bin_dir
 
 
-def _check(tmp: Path, **overrides: str) -> subprocess.CompletedProcess[str]:
+def _check(
+    tmp: Path, gpu: str | None = "READY", **overrides: str
+) -> subprocess.CompletedProcess[str]:
+    state = tmp / "data" / "gpu" / "controller.json"  # D1521 controller state, fresh now
+    if gpu is not None:
+        state.parent.mkdir(parents=True, exist_ok=True)
+        now = datetime.now(UTC).replace(microsecond=0).isoformat()
+        state.write_text(json.dumps({"state": gpu, "updated_at": now}), encoding="utf-8")
     lock = tmp / "lock"
     lock.mkdir(exist_ok=True)
     (lock / "gpu.lock").write_text("", encoding="utf-8")
@@ -59,7 +68,35 @@ def test_healthy_host_passes_every_check(tmp_path: Path) -> None:
     assert res.returncode == 0, res.stdout
     rows = [line.split(",", 2) for line in res.stdout.splitlines()]
     assert {r[1] for r in rows} == {"OK"}
-    assert len(rows) == 11
+    assert len(rows) == 12
+    assert ["gpu", "OK", "gpu online (READY)"] in rows
+
+
+@pytest.mark.parametrize(
+    ("gpu", "detail"),
+    [(None, "gpu offline (no controller state)"), ("IDLE", "gpu offline (controller IDLE)")],
+)
+def test_an_offline_gpu_is_reported_and_skips_the_model_endpoint_checks(
+    tmp_path: Path, gpu: str | None, detail: str
+) -> None:
+    # D1521: the on-demand GPU is normally down; that is no host failure
+    res = _check(tmp_path, gpu=gpu, curl="exit 7", ss="true")
+    assert res.returncode == 0, res.stdout
+    rows = {r[0]: r[1:] for r in (line.split(",", 2) for line in res.stdout.splitlines())}
+    assert rows["gpu"] == ["OK", detail]
+    assert rows["tunnel"] == ["OK", "skipped: gpu offline"]
+    assert rows["tunnel-binds"] == ["OK", "skipped: gpu offline"]
+
+
+def test_a_stale_controller_state_is_offline(tmp_path: Path) -> None:
+    res = _check(tmp_path, gpu=None)
+    state = tmp_path / "data" / "gpu" / "controller.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    old = (datetime.now(UTC) - timedelta(minutes=30)).replace(microsecond=0).isoformat()
+    state.write_text(json.dumps({"state": "READY", "updated_at": old}), encoding="utf-8")
+    res = _check(tmp_path, gpu=None)
+    gpu_row = next(line for line in res.stdout.splitlines() if line.startswith("gpu,"))
+    assert gpu_row.startswith("gpu,OK,gpu offline (controller state 30 min old")
 
 
 @pytest.mark.parametrize(
@@ -147,3 +184,14 @@ def test_install_refuses_a_runner_dir_the_unit_does_not_use(tmp_path: Path) -> N
     res = _install(tmp_path, RUNNER_DIR=str(tmp_path / "elsewhere"))
     assert res.returncode == 2
     assert "pruefstand-runner.service" in res.stderr
+
+
+@pytest.mark.parametrize(
+    "text", ["not json", '{"state": "READY", "updated_at": "2026-12-10T12:00:00"}']
+)
+def test_an_unreadable_controller_state_is_offline(tmp_path: Path, text: str) -> None:
+    state = tmp_path / "data" / "gpu" / "controller.json"
+    state.parent.mkdir(parents=True)
+    state.write_text(text, encoding="utf-8")
+    res = _check(tmp_path, gpu=None)
+    assert "gpu,OK,gpu offline (unreadable controller state)" in res.stdout.splitlines()
