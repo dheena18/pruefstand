@@ -39,9 +39,10 @@ services:
 
   # Second RQ1 embedder and the M03 tier-2 embedder (D1263): multilingual-e5-large-instruct on the VM CPU, never on
   # the cluster. Same TEI CPU image and digest as the root compose service `embed`; pin and prefixes in
-  # infra/models/vm-cpu-models.yaml. No auth, no secrets (D217), NO host port: reached by name on the candidate
+  # infra/gpu/vm-cpu-models.yaml. No auth, no secrets (D217), NO host port: reached by name on the candidate
   # network (EMBED_URL=http://embed-e5-cpu:80); checks use `docker compose exec`. TEI downloads the pinned revision
-  # on first start into the named volume (about 1.1 GB; needs egress once).
+  # on first start into the named volume (about 2.2 GB ONNX; needs egress once); `make e5-check` verifies the
+  # hashes. Dev stack only: the executor stack (compose.executor.yml) does not run it (D1328).
   embed-e5-cpu:
     restart: unless-stopped
     security_opt:
@@ -59,6 +60,9 @@ services:
       --port 80
       --tokenization-workers 2
     environment:
+      # 0 = the first start downloads the pinned revision (needs egress); set E5_OFFLINE=1 after that, so the
+      # running service never reaches the network (as rerank-cpu, D419)
+      HF_HUB_OFFLINE: ${E5_OFFLINE:-0}
       OMP_NUM_THREADS: "8"
       MKL_NUM_THREADS: "8"
     volumes:

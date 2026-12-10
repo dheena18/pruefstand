@@ -3,9 +3,10 @@
 from pathlib import Path
 
 import yaml
+from models.tei_sums import snapshot_dir, tei_sums
 
 ROOT = Path(__file__).resolve().parents[3]
-MANIFEST = ROOT / "infra" / "models" / "vm-cpu-models.yaml"
+MANIFEST = ROOT / "infra" / "gpu" / "vm-cpu-models.yaml"
 PINS = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
 GPU = yaml.safe_load((ROOT / "infra" / "gpu" / "compose.gpu.yml").read_text(encoding="utf-8"))
 ROOT_COMPOSE = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
@@ -52,3 +53,24 @@ def test_the_instruct_prefixes_follow_the_model_card() -> None:
     assert emb["doc_prefix"] == ""
     assert emb["max_input_tokens"] == 512
     assert emb["dim"] == 1024
+
+
+def test_the_manifest_is_outside_the_dir_ci_feeds_to_fetch() -> None:
+    # ci.yml loops over infra/models/*.yaml into scripts/models/fetch.py, which needs a `models` key
+    assert not (ROOT / "infra" / "models" / "vm-cpu-models.yaml").exists()
+
+
+def test_the_offline_switch_defaults_to_online_for_the_first_start() -> None:
+    assert SERVICE["environment"]["HF_HUB_OFFLINE"] == "${E5_OFFLINE:-0}"
+
+
+def test_the_check_lines_cover_every_pinned_file() -> None:
+    lines = tei_sums(MANIFEST, "embed-e5-cpu")
+    assert len(lines) == 3
+    assert lines[0] == (
+        "e3aeea5355352d826bd952a9a96fab206c6c72d1a429c8773c9da5ac16e44af5  onnx/model.onnx"
+    )
+    assert snapshot_dir(MANIFEST, "embed-e5-cpu") == (
+        "/data/models--intfloat--multilingual-e5-large-instruct/snapshots/"
+        "274baa43b0e13e37fafa6428dbc7938e62e5c439"
+    )
