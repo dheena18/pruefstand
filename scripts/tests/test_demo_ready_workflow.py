@@ -75,3 +75,12 @@ def test_the_probe_uses_the_verified_digest_and_the_probe_project() -> None:
     assert "cloudflared" not in runs
     assert "--no-build" in runs
     assert "check_leak_probes.py" in runs
+
+
+def test_the_digest_file_is_the_flat_release_shape_and_matches_the_tag() -> None:
+    verify = next(s for s in _jobs()["fetch-artefacts"]["steps"] if s.get("id") == "verify")
+    run = verify["run"]
+    assert "'.tag // empty'" in run
+    assert "'.\"rag-demo\" // empty'" in run
+    assert run.index('[ "$file_tag" = "$TAG" ]') < run.index("cosign verify")
+    assert "^sha256:[0-9a-f]{64}$" in run
