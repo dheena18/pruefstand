@@ -8,7 +8,8 @@
 # then renamed); the newest N dated backup directories are kept (default 8). No plaintext copy is kept:
 # the bundle exists only in a private temp dir for the length of the run. The private key lives only
 # on the owner's laptop. Env: AGE_RECIPIENT (the owner's age public key, Actions variable),
-# PRUEFSTAND_DATA_ROOT (runner.env). --dry-run checks the inputs and prints the pipeline, writing nothing.
+# PRUEFSTAND_DATA_ROOT (runner.env). Nothing else under the data root is included: the Vast controller's
+# gpu/secret/ (per-instance bearer, D1513) never goes into the bundle. --dry-run checks the inputs and prints the pipeline, writing nothing.
 # Exit: 0 ok, 1 failure (data root unusable, git/age/tar error), 2 refused (bad recipient), 64 usage.
 set -euo pipefail
 umask 077
