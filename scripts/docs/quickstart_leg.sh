@@ -24,7 +24,7 @@ grep -qx 'quickstart exit codes: 0 0 0 0 1' "$log" || fail "unexpected exit code
 grep -q '^gate pass' "$log" || fail "no 'gate pass' line"
 grep -q '^gate fail' "$log" || fail "no 'gate fail' line"
 cd demo || fail "no demo directory"
-bug_run=$(ls -1d runs/*/ | sort | tail -n 1)
+bug_run=$(find runs -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)
 grep -q 'tenant_leak' "$bug_run/gate.json" || fail "the bug run's gate.json has no tenant_leak"
 pruefstand report --run "$bug_run" --format html || fail "report --format html failed"
 [ -s "$bug_run/report.html" ] || fail "no report.html in $bug_run"
