@@ -131,7 +131,7 @@ DANGEROUS_TRIGGERS: dict[tuple[str, str], str] = {
     (
         "demo-ready.yml",
         "workflow_run",
-    ): "D318: marks a tag release demo-ready after cosign verify and leak probes; main code, no secrets",
+    ): "D318: marks a tag release demo-ready after cosign verify and leak probes; no secrets",
 }
 
 # ``github.event.*`` values that may be interpolated into run: / with: (numbers, SHAs, ids and the
