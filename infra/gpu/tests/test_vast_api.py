@@ -40,14 +40,39 @@ def test_search_posts_the_query_and_returns_offers() -> None:
 
 def test_create_uses_the_template_and_returns_the_contract() -> None:
     api, rec = _api({("PUT", "/asks/42/"): (200, {"success": True, "new_contract": 777})})
-    assert api.create(42, template_id=TEMPLATE, disk_gb=100) == 777
+    env = {"WEB_PASSWORD": "p" * 43}
+    assert api.create(42, template_id=TEMPLATE, disk_gb=100, env=env) == 777
     body = rec.calls[0][2]
     assert body == {
         "client_id": "me",
         "template_hash_id": TEMPLATE,
         "disk": 100,
         "label": "pruefstand-gpu",
+        "env": env,  # per-instance values override the account's (D1514)
     }
+
+
+@pytest.mark.parametrize("env", [{"lower": "x"}, {"WEB_PASSWORD": "a b"}, {"X": "a\nb"}])
+def test_create_refuses_an_env_that_could_break_the_container_command(env: dict[str, str]) -> None:
+    api, rec = _api({})
+    with pytest.raises(ValueError, match="env"):
+        api.create(42, template_id=TEMPLATE, disk_gb=100, env=env)
+    assert rec.calls == []
+
+
+def test_endpoints_are_read_in_memory_only() -> None:
+    inst = {
+        "actual_status": "running",
+        "public_ipaddr": "192.0.2.5",
+        "ssh_host": "s.example.test",
+        "ssh_port": 4022,
+    }
+    api, _ = _api({("GET", "/instances/777/"): (200, {"instances": inst})})
+    ep = api.endpoints(777)
+    assert ep is not None
+    assert (ep.public_ip, ep.ssh_host, ep.ssh_port) == ("192.0.2.5", "s.example.test", 4022)
+    assert "192.0.2.5" not in repr(ep)
+    assert "s.example.test" not in repr(ep)
 
 
 def test_status_and_gone() -> None:

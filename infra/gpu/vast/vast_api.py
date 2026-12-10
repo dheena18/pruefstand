@@ -7,6 +7,7 @@ Calls: ``GET /users/current/`` (credit), ``POST /bundles/`` (offer search), ``PU
 """
 
 import re
+from dataclasses import dataclass, field
 from typing import Any
 
 from vast.http_json import Transport, https_transport
@@ -15,6 +16,17 @@ VAST_BASE = "https://console.vast.ai/api/v0"
 LABEL = "pruefstand-gpu"
 _KEY_RE = re.compile(r"[A-Za-z0-9_-]{32,128}")
 _TEMPLATE_RE = re.compile(r"[0-9a-f]{32}")
+_ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+_ENV_VALUE = re.compile(r"[A-Za-z0-9._~+/=-]{1,256}")
+
+
+@dataclass(frozen=True)
+class Endpoints:
+    """Where the instance is, from the API; kept in memory only and hidden from the repr."""
+
+    public_ip: str = field(repr=False)
+    ssh_host: str = field(repr=False)
+    ssh_port: int
 
 
 class VastApiError(RuntimeError):
@@ -69,9 +81,26 @@ class VastApi:
         offers = self._ok("search", "POST", "/bundles/", query).get("offers")
         return [o for o in offers if isinstance(o, dict)] if isinstance(offers, list) else []
 
-    def create(self, offer_id: int, *, template_id: str, disk_gb: int) -> int:
-        """Rent ``offer_id`` from the private template; returns the new instance id."""
-        body = {"client_id": "me", "template_hash_id": template_id, "disk": disk_gb, "label": LABEL}
+    def create(self, offer_id: int, *, template_id: str, disk_gb: int, env: dict[str, str]) -> int:
+        """Rent ``offer_id`` from the private template with per-instance ``env``; returns the id.
+
+        ``env`` (e.g. the per-instance ``WEB_PASSWORD``, D1514) overrides the template and account
+        values. Names are upper-case identifiers and values plain token characters, because Vast
+        turns them into ``-e NAME=value`` options.
+
+        Raises:
+            ValueError: for an env name or value outside those shapes (nothing is sent).
+        """
+        if any(not _ENV_NAME.fullmatch(k) or not _ENV_VALUE.fullmatch(v) for k, v in env.items()):
+            msg = "create env: names A-Z0-9_ and values of token characters only"
+            raise ValueError(msg)
+        body = {
+            "client_id": "me",
+            "template_hash_id": template_id,
+            "disk": disk_gb,
+            "label": LABEL,
+            "env": dict(env),
+        }
         contract = self._ok("create", "PUT", f"/asks/{int(offer_id)}/", body).get("new_contract")
         if not isinstance(contract, int) or isinstance(contract, bool):
             msg = "vast create: no instance id in the reply"
@@ -88,6 +117,16 @@ class VastApi:
         _, inst = self._instance(instance_id)
         value = inst.get("actual_status") if inst else None
         return value if isinstance(value, str) else None
+
+    def endpoints(self, instance_id: int) -> Endpoints | None:
+        """Public IP and SSH host/port of a running instance, or ``None`` while unknown."""
+        _, inst = self._instance(instance_id)
+        if not inst:
+            return None
+        ip, host, port = inst.get("public_ipaddr"), inst.get("ssh_host"), inst.get("ssh_port")
+        if not (isinstance(ip, str) and isinstance(host, str) and isinstance(port, int)):
+            return None
+        return Endpoints(public_ip=ip.strip(), ssh_host=host, ssh_port=port)
 
     def is_gone(self, instance_id: int) -> bool:
         """True when the API confirms the instance no longer exists (404 or empty)."""
