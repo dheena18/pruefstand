@@ -197,7 +197,12 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--results", type=Path, default=Path("results"))
     parser.add_argument("--format", choices=("tex", "md"), default="tex")
-    parser.add_argument("--out", type=Path, default=None, help=f"default: {DEFAULT_OUT}")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help=f"default: {DEFAULT_OUT['tex']} (tex), {DEFAULT_OUT['md']} (md)",
+    )
     parser.add_argument("--placeholders", action="store_true")
     parser.add_argument("--check", action="store_true")
     return parser

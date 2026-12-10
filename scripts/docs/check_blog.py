@@ -3,12 +3,16 @@
 Drafts in ``docs/blog/`` (``*.md`` and ``linkedin.txt``) carry every number as a ``{{name}}``
 placeholder resolved from ``docs/blog/numbers.json`` (``gen_macros.py --format md``). Rules:
 
-* every placeholder exists in ``numbers.json`` with a value (``null`` = T7.4 not yet run → fail);
+* every placeholder exists in ``numbers.json`` with a value (``null`` = T7.4 not yet run, ``n/a`` =
+  not evaluated → fail);
 * the pooled RQ3 number ``{{rq3_detection}}`` only in a paragraph that also gives the headline
   ``{{rq3_detection_statistical}}`` (round 8: the headline is the ``statistical`` stratum);
-* no banned word (``compliant``, ``compliance``, ``guarantee...``): Prüfstand supports
-  documentation, it certifies nothing;
-* ``linkedin.txt`` rendered: at most 1,300 characters, 3 numbers (placeholders), 1 link, 4 hashtags.
+* no banned word (``compliant``, ``compliance``, ``guarantee...``, ``konform...``,
+  ``Konformität``, ``Garantie``/``garantiert``): Prüfstand supports documentation, it certifies
+  nothing;
+* ``linkedin.txt`` rendered: at most 1,300 characters, 3 numbers (placeholders), 1 link, 4 hashtags,
+  and no hand-typed number outside placeholders, links and hashtags (a year only after ``in``,
+  ``since``, ``seit``, ``im``, ``bis`` or before punctuation, as in the report check).
 
 ``--links`` (``[NET]``) also requires every ``http(s)`` link of the drafts to answer below 400.
 Usage: ``python scripts/docs/check_blog.py [--links] [docs/blog/]``. Exit 0 ok, 1 findings, 2 no
@@ -25,7 +29,11 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 PLACEHOLDER = re.compile(r"\{\{\s*([a-z0-9_]+)\s*\}\}")
-BANNED = re.compile(r"\b(compliant|compliance|guarante\w*)\b", re.IGNORECASE)
+BANNED = re.compile(r"\b(compliant|compliance|guarante\w*|konform\w*|garanti\w*)", re.IGNORECASE)
+DIGITS = re.compile(r"(?<![\w.])(?:\d+(?:[.,]\d+)*|\.\d+)(?!\w)")
+YEAR = re.compile(r"(19|20)\d\d")
+YEAR_BEFORE = re.compile(r"\b(?:in|In|since|Since|seit|Seit|im|Im|bis|until)\s+$")
+YEAR_AFTER = re.compile(r"\s*(?:[).,;:!?]|$)")
 LINK = re.compile(r"https?://[^\s)\]>\"']+")
 HASHTAG = re.compile(r"(?<![\w#])#\w+")
 POOLED, HEADLINE = "rq3_detection", "rq3_detection_statistical"
@@ -60,6 +68,8 @@ def check_text(name: str, text: str, numbers: Numbers) -> list[str]:
             out.append(f"{name}: unknown placeholder {{{{{key}}}}}")
         elif numbers[key] is None:
             out.append(f"{name}: unresolved placeholder {{{{{key}}}}} (run make experiments)")
+        elif str(numbers[key]).strip() == "n/a":
+            out.append(f"{name}: unresolved placeholder {{{{{key}}}}} (not evaluated)")
     for paragraph in re.split(r"\n\s*\n", text):
         keys = set(PLACEHOLDER.findall(paragraph))
         if POOLED in keys and HEADLINE not in keys:
@@ -70,8 +80,24 @@ def check_text(name: str, text: str, numbers: Numbers) -> list[str]:
     return out
 
 
+def hand_typed(text: str) -> list[str]:
+    """Digit groups outside placeholders, links and hashtags, except a year in a date phrase.
+
+    >>> hand_typed("In 2026 it caught 18 of {{n}} at https://x.test/r2 #RAG2026.")
+    ['18']
+    """
+    bare = HASHTAG.sub(" ", LINK.sub(" ", PLACEHOLDER.sub(" ", text)))
+    out = []
+    for match in DIGITS.finditer(bare):
+        before, after = bare[: match.start()], bare[match.end() :]
+        year = YEAR.fullmatch(match.group()) is not None
+        if not (year and (YEAR_BEFORE.search(before) or YEAR_AFTER.match(after))):
+            out.append(match.group())
+    return out
+
+
 def check_linkedin(text: str, numbers: Numbers) -> list[str]:
-    """Length (rendered), number, link and hashtag limits of the LinkedIn post."""
+    """Length (rendered), number, link and hashtag limits and hand-typed digits of the post."""
     out = []
     length = len(render(text, numbers).rstrip("\n"))
     if length > MAX_CHARS:
@@ -82,6 +108,7 @@ def check_linkedin(text: str, numbers: Numbers) -> list[str]:
         ("hashtags", len(HASHTAG.findall(text)), MAX_HASHTAGS),
     )
     out += [f"{LINKEDIN}: {n} {what} > {limit}" for what, n, limit in counts if n > limit]
+    out += [f"{LINKEDIN}: hand-typed number {n!r} (use a placeholder)" for n in hand_typed(text)]
     return out
 
 
