@@ -143,3 +143,19 @@ def test_cli_renders_then_checks(tmp_path: Path) -> None:
     assert main([*args, "--check"]) == 1
     assert main(args) == 0
     assert main([*args, "--check"]) == 0
+
+
+def test_an_empty_cell_renders_a_dash(tmp_path: Path) -> None:
+    summary = tmp_path / "summary.csv"
+    write_summary(summary, SHA, [*SUMMARY, summary_row("naive", "pr", "false_warn", 0, 0)], [])
+    rows = read_summary(summary)
+    empty = next(r for r in rows if r["outcome"] == "false_warn")
+    assert (empty["n"], empty["rate"]) == ("0", "")
+    assert "| naive | false_warn | 0/0 | – |" in render_table(rows)
+
+
+def test_a_summary_without_the_columns_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "summary.csv"
+    path.write_text("variant,outcome,k,n\npruefstand,false_block,0,30\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="columns"):
+        read_summary(path)
