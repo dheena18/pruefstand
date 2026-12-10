@@ -97,7 +97,11 @@ describe("RunMetaBlock", () => {
   });
   it("tier 2 on the vast stack shows GPU-s too (D1528)", async () => {
     const ctx = await ctxOf(IDS.tier1);
-    const run = { ...ctx.run, stack: "vast" as const, cost: { ...ctx.run.cost, gpu_seconds: 2100 } };
+    const run = {
+      ...ctx.run,
+      stack: "vast" as const,
+      cost: { ...ctx.run.cost, gpu_seconds: 2100 },
+    };
     const { container } = render(
       <RunMetaBlock locale="de" run={run} baselineRunId={null} baseline={null} githubUrl="" />,
     );

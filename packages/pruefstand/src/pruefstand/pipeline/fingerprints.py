@@ -16,9 +16,9 @@ from pruefstand.core.enums import Split
 from pruefstand.core.errors import ConfigError
 from pruefstand.core.fingerprint import eval_fingerprint
 from pruefstand.core.logging import get_logger
+from pruefstand.core.models.run import Stack
 from pruefstand.judges.output import SPECS
 from pruefstand.llm.providers import catalogue_entry
-from pruefstand.pipeline.judge_mode import Stack
 from pruefstand.pipeline.select import Stratum, Tier
 
 _log = get_logger(__name__)

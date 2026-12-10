@@ -10,14 +10,14 @@ from pruefstand.core.config import PruefstandConfig
 from pruefstand.core.fingerprint import target_fingerprint
 from pruefstand.core.hashing import stable_hash
 from pruefstand.core.models.metric import MetricKind
-from pruefstand.core.models.run import RunArtifacts, RunManifest, RunResults
+from pruefstand.core.models.run import RunArtifacts, RunManifest, RunResults, Stack
 from pruefstand.core.models.target import TargetInfo
 from pruefstand.core.models.testcase import TestCase
 from pruefstand.metrics.registry import MetricRegistry
 from pruefstand.pipeline.cache import trusted_target_id
 from pruefstand.pipeline.datasets import Dataset
 from pruefstand.pipeline.fingerprints import JudgeFacts, build_eval_fingerprint
-from pruefstand.pipeline.judge_mode import JudgeMode, Stack
+from pruefstand.pipeline.judge_mode import JudgeMode
 from pruefstand.pipeline.provenance import read_provenance
 from pruefstand.pipeline.select import Stratum, Tier
 from pruefstand.store.artifacts import ArtifactStore, new_run_id
