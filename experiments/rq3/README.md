@@ -10,4 +10,6 @@ Pre-registration: [`PREREGISTRATION.md`](PREREGISTRATION.md), committed before a
 | `true_effect.py` | true-effect reference (P3.3, D1320): delta_true per `statistical` mutation over 3 seeds with matched `BASE` re-runs, paired cluster-bootstrap CI, should-detect flag, `results/rq3/true_effect.csv` (`read_should_detect` feeds `score.py`) | analysis done (offline); the reference runs need the executor path |
 | `run_all.py`, `dose_response.py` | executor bench runs, dose-response | open (need the GPU executor path) |
 
+**Open design question (dose-response, S3).** The prompt compares the variants "at a matched false-block rate (about 5 %)" but does not fix which knob each variant is tuned with (alpha of the production and no-slices gates, `max_drop` of the naive gate?) nor on which no-op data the 5 % is matched (the A/A replay arm or the real no-op runs). The GPU budget plan may cut the dose-response runs; the analysis is written once the owner decides both.
+
 Tests: `uv run pytest experiments/rq3/tests -q` (offline, no network, no GPU).
