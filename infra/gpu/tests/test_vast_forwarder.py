@@ -1,11 +1,13 @@
 """Loopback forwarder: trusted VM callers keep http://127.0.0.1:11434 (ADR-0022 item 3, D1512)."""
 
 import http.client
+import json
 import threading
+import time
 from collections.abc import Iterator
 
 import pytest
-from vast.forwarder import Activity, https_sender, serve_forwarder
+from vast.forwarder import JUDGE_IN_FLIGHT, Activity, https_sender, serve_forwarder
 
 
 class Sent:
@@ -64,3 +66,49 @@ def test_only_loopback_binds() -> None:
 def test_the_sender_is_https_only() -> None:
     with pytest.raises(ValueError, match="https"):
         https_sender("http://gpu.example.test", "b" * 40)
+
+
+class Slow:
+    """A sender that holds every call briefly and records the peak concurrency."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.active = 0
+        self.peak = 0
+
+    def __call__(self, method: str, path: str, body: bytes | None) -> tuple[int, bytes]:
+        with self.lock:
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+        time.sleep(0.3)
+        with self.lock:
+            self.active -= 1
+        return 200, b"{}"
+
+
+def _peak(model: str, n: int) -> int:
+    slow = Slow()
+    server = serve_forwarder(
+        ("127.0.0.1", 0), slow, Activity(), judge_tags=frozenset({"gemma3:12b"})
+    )
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = int(server.server_address[1])
+    body = json.dumps({"model": model, "messages": []}).encode()
+    threads = [
+        threading.Thread(target=_call, args=(port, "POST", "/api/chat", body)) for _ in range(n)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    server.shutdown()
+    return slow.peak
+
+
+def test_at_most_four_judge_calls_are_in_flight() -> None:
+    assert JUDGE_IN_FLIGHT == 4  # OLLAMA_NUM_PARALLEL=4 on the instance (D1503, D1504)
+    assert _peak("gemma3:12b", 7) == JUDGE_IN_FLIGHT
+
+
+def test_other_models_are_not_held_behind_the_judge_cap() -> None:
+    assert _peak("bge-m3", 6) == 6
