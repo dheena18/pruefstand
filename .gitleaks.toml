@@ -29,6 +29,7 @@ paths = [
   '''scripts/slice/handwritten/''',
   '''scripts/slice/tests/''',
   '''corpus/slice_v1/''',
+  '''packages/pruefstand/src/pruefstand/examples/quickstart/corpus/''',
 ]
 regexes = [
   '''CANARY-(KM|VN)-[0-9a-f]{6}''',
