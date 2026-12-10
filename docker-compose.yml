@@ -22,7 +22,7 @@ include:
 services:
   qdrant:
     <<: *service-defaults
-    # Qdrant v1.20.0 (decisions.md "Pinned versions"); update tag and digest together.
+    # Qdrant v1.20.2 (decisions.md "Pinned versions"); update tag and digest together.
     image: qdrant/qdrant:v1.20.2@sha256:d277592721d2e3b73f9b797b53cf05e6a5bb2134f6d13fdbda4ca51782afbcac
     profiles: [core, live, gpu]
     ports:
