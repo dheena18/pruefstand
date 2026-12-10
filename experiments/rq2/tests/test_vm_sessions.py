@@ -86,6 +86,15 @@ def test_last_stop_is_the_newest_logged_stop() -> None:
     assert last_stop([]) is None
 
 
+def test_last_stop_skips_a_cut_off_row_and_refuses_a_naive_stop() -> None:
+    rows = ['{"stop": "2026-12-10T09:30:00+00:00"}', '{"stop": "2026-12-10T1', "[1, 2]"]
+    assert last_stop(rows) == datetime(2026, 12, 10, 9, 30, tzinfo=UTC)
+    with pytest.raises(ValueError, match="UTC offset"):
+        last_stop(['{"stop": "2026-12-10T09:30:00"}'])
+    with pytest.raises(ValueError, match="UTC offset"):
+        last_stop(['{"stop": "yesterday"}'])
+
+
 def test_deadline_is_the_session_budget_or_21_55() -> None:
     assert deadline(at(10)) == at(11, 30)  # 100 min x 0.9
     assert deadline(at(21)) == at(21, 55)

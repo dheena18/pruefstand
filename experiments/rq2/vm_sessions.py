@@ -110,16 +110,37 @@ def deadline(start: datetime, minutes: int = SESSION_MIN, use: float = SESSION_U
 def last_stop(rows: Iterable[str]) -> datetime | None:
     """The newest ``stop`` time in the session log rows (JSON lines), or None.
 
+    A row that is not a JSON object (a write cut off by a kill) is skipped. A ``stop`` that is not
+    an ISO time with a UTC offset raises, because the gap cannot be checked against it.
+
+    Raises:
+        ValueError: a ``stop`` value is not an aware ISO-8601 time.
+
     Examples:
-        >>> last_stop(['{"stop": "2026-12-10T11:30:00+00:00"}', '{"start": "x"}'])
+        >>> last_stop(['{"stop": "2026-12-10T11:30:00+00:00"}', '{"start": "x"}', '{"sto'])
         datetime.datetime(2026, 12, 10, 11, 30, tzinfo=datetime.timezone.utc)
     """
-    stops = [
-        datetime.fromisoformat(str(row["stop"]))
-        for row in (json.loads(line) for line in rows if line.strip())
-        if "stop" in row
-    ]
+    stops: list[datetime] = []
+    for line in rows:
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict) and "stop" in row:
+            stops.append(_aware(row["stop"]))
     return max(stops, default=None)
+
+
+def _aware(value: object) -> datetime:
+    """``value`` as an aware datetime; ValueError names the bad value otherwise."""
+    try:
+        stamp = datetime.fromisoformat(str(value))
+    except ValueError:
+        stamp = None
+    if stamp is None or stamp.tzinfo is None:
+        msg = f"session log stop {value!r} is not an ISO time with a UTC offset"
+        raise ValueError(msg)
+    return stamp
 
 
 def start_refusal(now: datetime, stopped: datetime | None = None) -> str | None:
