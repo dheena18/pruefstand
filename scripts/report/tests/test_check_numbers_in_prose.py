@@ -20,6 +20,8 @@ def test_detects_18_of_19_outside_a_macro_is_flagged() -> None:
         "As shown in Section 3, the gate is pure.",
         "Table~2 and Figure 4 summarise RQ1.",
         "The data were collected in 2026.",
+        "Since 2024, judges have been compared (Zheng et al., 2023).",
+        "Released in October 2025 under the EU AI Act.",
         "Prüfstand detects \\rqThreeDetectionStatistical{} of the statistical mutations.",
         "Mutations M1--M19 and judges gemma3 on two A40 GPUs (RQ2).",
         "See \\cite{ragas2024} and \\ref{fig:arch1} and \\label{sec:2}.",
@@ -31,6 +33,25 @@ def test_detects_18_of_19_outside_a_macro_is_flagged() -> None:
     ],
 )
 def test_allowed_numbers(text: str) -> None:
+    assert _numbers(text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("We wrote 1984 questions by hand.", ["1984"]),
+        ("The corpus has 2048 chunks.", ["2048"]),
+        ("Agreement rose to .62 on the subset.", [".62"]),
+        ("See \\href{https://example.org/r1}{the 42 cases} online.", ["42"]),
+    ],
+)
+def test_review_gaps_are_flagged(text: str, expected: list[str]) -> None:
+    """Opus review of #293: a year-shaped count, a leading-dot decimal, digits in link text."""
+    assert _numbers(text) == expected
+
+
+def test_version_parts_and_href_targets_stay_allowed() -> None:
+    text = "Built with v1.20 and \\href{https://doi.org/10.1145/3626772}{the paper}."
     assert _numbers(text) == []
 
 

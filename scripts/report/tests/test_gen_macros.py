@@ -120,3 +120,14 @@ def test_malformed_input_exits_2(results: Path) -> None:
     with pytest.raises(MacroError, match="not finite"):
         calibration([{"judge": "j", "metric": "m", "label_set": "l", "stratum": "all",
                       "kappa": "inf", "kappa_ci_low": "0", "kappa_ci_high": "1"}])  # fmt: skip
+
+
+def test_the_nightly_detection_macro_is_optional(results: Path) -> None:
+    """Amendment A2 (#296) cuts the nightlies: a summary without nightly rows is complete."""
+    summary = results / "rq3" / "summary.csv"
+    rows = summary.read_text(encoding="utf-8").splitlines()
+    summary.write_text("\n".join(r for r in rows if ",nightly," not in r) + "\n", encoding="utf-8")
+    macros, missing = collect(results)
+    assert missing == []
+    assert not [m for m in macros if "Nightly" in m]
+    assert macros["rqThreeDetectionStatistical"] == "0.91 [0.62, 0.98]"
