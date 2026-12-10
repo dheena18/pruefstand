@@ -35,7 +35,7 @@ llama.cpp generator and a CPU embedding service.
 
 <!-- quickstart -->
 ```bash
-uv tool install pruefstand
+uv tool install --python 3.12 pruefstand
 pruefstand init --example quickstart demo && cd demo && docker compose up -d --wait
 base=$(pruefstand run --config pruefstand.yaml --tier pr --out runs) && pruefstand gate --candidate "$(pruefstand run --config pruefstand.yaml --tier pr --out runs)" --baseline "$base"
 RAG_FILE=rag.bug.yaml docker compose up -d --wait rag-demo

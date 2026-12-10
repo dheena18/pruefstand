@@ -7,8 +7,9 @@ exit codes: <c1> ... <cN>`` at the end; the CI job asserts on that line (the las
 run, whose gate exits 1).
 
 Usage: ``python scripts/docs/extract_quickstart.py [--readme README.md] [--install-from WHEEL]``;
-with ``--install-from`` the line ``uv tool install pruefstand`` installs the given wheel instead (CI
-tests the PR's wheel before it is on PyPI).
+with ``--install-from`` the line ``uv tool install --python 3.12 pruefstand`` installs the given
+wheel instead (CI tests the PR's wheel before it is on PyPI). ``--python 3.12`` keeps uv from
+picking a newer interpreter that some dependency has no wheel for yet.
 """
 
 import argparse
@@ -21,7 +22,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 BLOCK = re.compile(r"<!-- quickstart -->\s*```bash\n(.*?)```\s*<!-- /quickstart -->", re.DOTALL)
 MAX_COMMANDS = 5
-INSTALL = "uv tool install pruefstand"
+INSTALL = "uv tool install --python 3.12 pruefstand"
+INSTALL_FROM = "uv tool install --python 3.12 {wheel}"
 
 
 class QuickstartError(ValueError):
@@ -56,7 +58,7 @@ def script(cmds: Sequence[str], install_from: str | None = None) -> str:
     ]
     for original in cmds:
         swap = install_from is not None and original == INSTALL
-        cmd = f"uv tool install {shlex.quote(str(install_from))}" if swap else original
+        cmd = INSTALL_FROM.format(wheel=shlex.quote(str(install_from))) if swap else original
         out += [f"echo {shlex.quote('+ ' + cmd)}", cmd, "codes+=($?)"]
     out.append('echo "quickstart exit codes: ${codes[*]}"')
     return "\n".join(out) + "\n"
