@@ -45,6 +45,7 @@ def test_name_and_jobs() -> None:
         "pydeps",
         "site",
         "deploy",
+        "post-deploy-smoke",
         "docs-gate",
     }
     assert DOC["permissions"] == {}
@@ -81,7 +82,7 @@ def test_pages_oidc_and_actions_permissions_only_where_needed() -> None:
             assert "actions" not in perms, name
 
 
-@pytest.mark.parametrize("job", ["site", "deploy"])
+@pytest.mark.parametrize("job", ["site", "deploy", "post-deploy-smoke"])
 def test_site_and_deploy_run_only_on_a_successful_workflow_run_of_a_public_repo(job: str) -> None:
     condition = str(JOBS[job]["if"])
     assert "github.event_name == 'workflow_run'" in condition
@@ -228,3 +229,35 @@ def test_build_jobs_skip_on_workflow_run_and_pydeps_runs_on_main_only() -> None:
 def test_every_job_has_a_timeout() -> None:
     for name, job in JOBS.items():
         assert job["timeout-minutes"] <= 20, name
+
+
+# T8.5 S4: post-deploy smoke (ui-spec §14.3, R13 P5.5, UI13-09) -----------------------------------
+
+
+def test_post_deploy_smoke_needs_deploy_and_reads_only() -> None:
+    job = JOBS["post-deploy-smoke"]
+    assert "deploy" in job["needs"]
+    assert "site" in job["needs"]  # for the placeholder output
+    assert job["permissions"] == {"contents": "read"}
+    assert "concurrency" not in job
+
+
+def test_post_deploy_smoke_expects_this_build_id() -> None:
+    env = JOBS["post-deploy-smoke"]["env"]
+    expected = "${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.id }}"
+    assert env["EXPECTED_BUILD_ID"] == expected
+    assert env["BASE_URL"] == "https://dheena18.github.io/pruefstand"
+    assert env["BUILD_ID_TIMEOUT_S"] == "600"
+    assert "github.run_id" in env["NOCACHE"]
+    assert "needs.site.outputs.placeholder" in env["PLACEHOLDER"]
+    assert JOBS["site"]["outputs"]["placeholder"] == "${{ steps.find.outputs.placeholder }}"
+
+
+def test_post_deploy_smoke_runs_the_deployed_spec_on_the_built_commit() -> None:
+    with_ = _uses("post-deploy-smoke", "actions/checkout")["with"]
+    assert with_["ref"] == "${{ github.event.workflow_run.head_sha }}"
+    assert with_["persist-credentials"] is False
+    runs = "\n".join(str(s.get("run", "")) for s in _steps("post-deploy-smoke"))
+    assert "playwright test -c playwright.deployed.config.ts" in runs
+    config = WORKFLOW.parents[2] / "apps" / "dashboard" / "playwright.deployed.config.ts"
+    assert "smoke.deployed.spec.ts" in config.read_text(encoding="utf-8")

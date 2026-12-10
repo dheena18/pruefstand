@@ -253,7 +253,7 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
     env:
