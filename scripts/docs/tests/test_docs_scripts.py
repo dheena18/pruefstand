@@ -1,5 +1,6 @@
 """scripts/docs (T9.2): README quickstart extraction, results sync, quickstart package data."""
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -11,7 +12,8 @@ from docs.sync_readme import BEGIN, END, PENDING, ReadmeError, synced, table
 
 REPO = Path(__file__).resolve().parents[3]
 README = (REPO / "README.md").read_text(encoding="utf-8")
-PAGES_URL = "https://dheena18.github.io/pruefstand/"
+# runbook §9 records the production URL on a line of its own once the first deploy is live (T8.5)
+PRODUCTION = re.compile(r"^\*\*Production:\*\* https://dheena18\.github\.io/pruefstand/", re.MULTILINE)
 
 
 def test_readme_never_mentions_a_run_gate_label() -> None:
@@ -20,7 +22,7 @@ def test_readme_never_mentions_a_run_gate_label() -> None:
 
 def test_live_demo_section_only_with_a_production_url_in_the_runbook() -> None:
     runbook = REPO / "docs" / "ops" / "runbook.md"
-    recorded = runbook.is_file() and PAGES_URL in runbook.read_text(encoding="utf-8")
+    recorded = runbook.is_file() and bool(PRODUCTION.search(runbook.read_text(encoding="utf-8")))
     assert ("## Live demo" in README) is recorded
 
 
@@ -94,8 +96,8 @@ def test_quickstart_check_sees_drift(tmp_path: Path) -> None:
 
 def test_quickstart_config_points_at_the_bundled_dataset() -> None:
     text = bqd.quickstart_config((REPO / bqd.CONFIG_SOURCE).read_text(encoding="utf-8"))
-    assert "dataset: dataset\n" in text
-    assert "path: baselines\n" in text
+    assert re.search(r"^dataset: dataset\b", text, re.MULTILINE)
+    assert re.search(r"^  path: baselines$", text, re.MULTILINE)
     assert "yaml-language-server" not in text
     with pytest.raises(ValueError, match="dataset"):
         bqd.quickstart_config("version: 1\n")
