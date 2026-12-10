@@ -37,6 +37,13 @@ LOADER_SHA256=$(git show "$LOADER_COMMIT:infra/gpu/vast/onstart.sh" | sha256sum 
 3. Auth, through the tunnel **and** on the host's public 21434: no credential, a wrong Bearer, a
    wrong `?token=`, a wrong `<label>_auth_token` cookie and basic auth `vastai:<wrong>` are all
    rejected; `Bearer <WEB_PASSWORD>` is accepted; port 11434 is closed from outside (D1502, D1508).
-4. Watchdog: with the VM heartbeat paused, the instance destroys itself after 20 min.
+4. Watchdog: (a) with the VM heartbeats paused, nothing in the image calls Ollama's `/api/*` on
+   127.0.0.1 by itself (`tail -F /var/log/ollama.log` stays quiet; such a caller would keep the
+   instance alive forever); (b) one run with a short `PRUEFSTAND_WATCHDOG_IDLE_S` (started by
+   hand from a Jupyter terminal) shows that `CONTAINER_API_KEY` can destroy the instance; (c) the
+   log path `/var/log/ollama.log` and its `[GIN] … | 127.0.0.1 | GET "/api/version"` line format
+   match `onstart.sh`.
+5. The controller's log copy holds only `/var/log/ollama.log`, never a Caddy, supervisor, portal or
+   boot log. A refused loader starts no watchdog, so the controller's boot timeout (A5) destroys it.
 Copy only `/var/log/ollama.log` and Prüfstand outputs off an instance: Caddy prints the password
 in its own startup log (D1508).
