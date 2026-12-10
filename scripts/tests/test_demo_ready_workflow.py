@@ -63,7 +63,8 @@ def test_no_secret_and_the_tag_is_validated_before_use() -> None:
     run = verify["run"]
     assert run.index("not a release tag") < run.index("cosign verify")
     assert "release.yml@refs/tags/$TAG" in run
-    assert "https://token.actions.githubusercontent.com" in run
+    issuer = r"--certificate-oidc-issuer https://token\.actions\.githubusercontent\.com\s"
+    assert re.search(issuer, run)
 
 
 def test_the_probe_uses_the_verified_digest_and_the_probe_project() -> None:
