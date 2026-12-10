@@ -5,6 +5,7 @@ from typing import Any
 import gpu_catalogue as cat
 import pytest
 from vast.ready import (
+    DigestMismatchError,
     JudgeDigestError,
     ReadyError,
     ServeSet,
@@ -97,8 +98,9 @@ def test_a_different_judge_digest_stops_everything() -> None:
 def test_a_different_generator_digest_is_refused() -> None:
     tags = _tags("gemma3:12b", "bge-m3")
     tags["models"].append({"name": GEN, "digest": "1" * 64})
-    with pytest.raises(ReadyError, match="digest"):
+    with pytest.raises(DigestMismatchError, match="digest") as err:  # BREAKER, never a retry
         check_digests(Ollama({("GET", "/api/tags"): [(200, tags)]}), SERVE)
+    assert not isinstance(err.value, JudgeDigestError)
 
 
 def test_preload_order_is_generator_then_judge_then_embed() -> None:
