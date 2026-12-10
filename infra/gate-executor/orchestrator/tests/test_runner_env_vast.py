@@ -1,4 +1,4 @@
-"""runner-env-keys.sh --vast (ADR-0022, D1507): hidden prompts for the Vast, Cloudflare and alert values (D1514).
+"""runner-env-keys.sh --vast (ADR-0022, D1507, D1514): hidden prompts, Vast + CF + alert values.
 
 The owner runs the script from stdin (``bash -s -- --vast <file> < runner-env-keys.sh``), so the
 prompts read the terminal (``/dev/tty``); tests point ``RUNNER_ENV_TTY`` at a file instead. A value
@@ -35,7 +35,9 @@ GOOD = {
 }
 
 
-def run(path: Path, tty: Path, *, vast: bool = True, stdin: bool = True) -> subprocess.CompletedProcess[str]:
+def run(
+    path: Path, tty: Path, *, vast: bool = True, stdin: bool = True
+) -> subprocess.CompletedProcess[str]:
     args = ["--vast", str(path)] if vast else [str(path)]
     argv = ["bash", "-s", "--", *args] if stdin else ["bash", str(KEYS), *args]
     return subprocess.run(  # noqa: S603 - fixed argv, our script
@@ -51,7 +53,9 @@ def run(path: Path, tty: Path, *, vast: bool = True, stdin: bool = True) -> subp
 
 def answers(tmp_path: Path, values: dict[str, str]) -> Path:
     tty = tmp_path / "tty"
-    tty.write_text("".join(f"{values[name]}\n" for name in VAST if name in values), encoding="utf-8")
+    tty.write_text(
+        "".join(f"{values[name]}\n" for name in VAST if name in values), encoding="utf-8"
+    )
     return tty
 
 
@@ -69,7 +73,7 @@ def entries(path: Path) -> dict[str, str]:
 
 @pytest.mark.parametrize("stdin", [True, False])
 def test_vast_mode_asks_for_every_value_and_never_prints_one(
-    tmp_path: Path, env_file: Path, stdin: bool
+    tmp_path: Path, env_file: Path, *, stdin: bool
 ) -> None:
     done = run(env_file, answers(tmp_path, GOOD), stdin=stdin)
     assert done.returncode == 0, done.stderr
@@ -128,7 +132,9 @@ def test_a_malformed_value_writes_nothing_and_is_not_echoed(
         assert bad not in done.stdout + done.stderr
 
 
-def test_without_a_terminal_vast_mode_refuses_and_writes_nothing(tmp_path: Path, env_file: Path) -> None:
+def test_without_a_terminal_vast_mode_refuses_and_writes_nothing(
+    tmp_path: Path, env_file: Path
+) -> None:
     before = env_file.read_text(encoding="utf-8")
     done = run(env_file, tmp_path / "no-tty")
     assert done.returncode == 2
