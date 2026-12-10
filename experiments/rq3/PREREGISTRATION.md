@@ -143,8 +143,8 @@ pre-registered analysis and is reported as a deviation").**
     `BASE` run is made.
   - The nightly table (M06 and the nightly rows of M14, M15, M20) and the `normaliser` row (M20): not run, because
     nightlies are not funded. Report code and macros that expect a nightly detection number (e.g. the
-    `rqThreeNightlyDetectionStatistical` macro of #293's `gen_macros`) render "not run" instead of failing; that
-    fix is in #293 (Agent D).
+    `rqThreeNightlyDetectionStatistical` macro of #293's `gen_macros`) treat it as optional: it is omitted (left
+    undefined) instead of failing; that fix is in #293 (Agent D).
   - M11 stays skipped (pending).
 - Kept, new runs (PR tier, `smoke` + `core` + `robust_pr`, PR judge): M02, M05, M10, M12, M13, M17. In the base
   budget only about 3 of them fit; the rest run only if budget remains after the first gate run. Whatever runs
