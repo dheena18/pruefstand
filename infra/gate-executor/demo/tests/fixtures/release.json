@@ -1,0 +1,35 @@
+{
+  "url": "{api}/repos/dheena18/pruefstand/releases/1",
+  "html_url": "{downloads}/dheena18/pruefstand/releases/tag/v0.1.0",
+  "id": 1,
+  "tag_name": "v0.1.0",
+  "target_commitish": "main",
+  "name": "v0.1.0",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-01T10:00:00Z",
+  "published_at": "2026-12-01T10:05:00Z",
+  "assets": [
+    {
+      "url": "{api}/repos/dheena18/pruefstand/releases/assets/11",
+      "id": 11,
+      "name": "image-digests.json",
+      "content_type": "application/json",
+      "state": "uploaded",
+      "size": 170,
+      "browser_download_url": "{downloads}/dheena18/pruefstand/releases/download/v0.1.0/image-digests.json"
+    },
+    {
+      "url": "{api}/repos/dheena18/pruefstand/releases/assets/12",
+      "id": 12,
+      "name": "demo-ready.json",
+      "content_type": "application/json",
+      "state": "uploaded",
+      "size": 120,
+      "browser_download_url": "{downloads}/dheena18/pruefstand/releases/download/v0.1.0/demo-ready.json"
+    }
+  ],
+  "tarball_url": "{api}/repos/dheena18/pruefstand/tarball/v0.1.0",
+  "zipball_url": "{api}/repos/dheena18/pruefstand/zipball/v0.1.0",
+  "body": ""
+}

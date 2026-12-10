@@ -1,0 +1,164 @@
+name: demo-nightly
+
+# Public demo deploy + e2e (private repo, synced by scripts/sync_executor.sh; T8.5 S6, D244, N5.3, P5.3, UI13-03,
+# UI13-11; D1402). Runs on the persistent VM runner as `pruefstand`, at 06:17 Europe/Berlin (two UTC crons; the
+# guard keeps only the one of the current DST season), never inside the night window 22:00-06:00. Both jobs check
+# out trusted `main` of the PUBLIC repo anonymously (no token): infra/gate-executor/demo, the demo compose files,
+# infra/deploy/smoke.sh and scripts/demo/try_e2e.sh come from there.
+# demo-deploy: one anonymous `releases/latest` call (or `releases/tags/<tag>`), the two assets through their
+# browser_download_url, a pin.json in force wins, nothing to do when the digest already runs; otherwise cosign
+# verify (release identity at that tag) BEFORE any use, pull by digest, swap rag-demo, (re)start cloudflared, smoke
+# against vars.DEMO_API_URL; a failed swap or smoke restores the previous digest. No GH_TOKEN, no secret, no artefact.
+# State: /var/lib/pruefstand/demo/{pin.json,deployed.json}, written only by this workflow (CLAUDE.md section 1 rule 8).
+# Dispatch modes: deploy (default) | pin (the deploy before the current one, 14 days) | unpin | disable | enable
+# (kill switch: the flag file /run/demo/disabled inside rag-demo, no restart).
+# demo-e2e: the Try-it e2e of T8.4 on its own project (never the public rag-demo); informational.
+on:
+  schedule:
+    - cron: "17 4 * * *"  # 06:17 Europe/Berlin in summer time (CEST)
+    - cron: "17 5 * * *"  # 06:17 Europe/Berlin in winter time (CET)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "deploy | pin | unpin | disable | enable"
+        required: false
+        default: deploy
+        type: choice
+        options: [deploy, pin, unpin, disable, enable]
+      tag:
+        description: "optional release tag vX.Y.Z (default: the latest release)"
+        required: false
+        default: ""
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  STATE_DIR: /var/lib/pruefstand/demo
+  IMAGE: ghcr.io/dheena18/rag-demo
+  DEMO_ENV_FILE: /home/pruefstand/demo.env  # CLOUDFLARE_TUNNEL_TOKEN_FILE etc., owner-written (runbook section 9)
+  PYTHONPATH: infra/gate-executor/demo
+
+jobs:
+  demo-deploy:
+    name: demo-deploy
+    runs-on: [self-hosted, linux, a40]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.guard.outputs.run }}
+      mode: ${{ steps.mode.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dheena18/pruefstand
+          ref: main
+          persist-credentials: false
+      - name: Mode
+        id: mode
+        env:
+          MODE: ${{ inputs.mode }}
+        run: echo "mode=${MODE:-deploy}" >> "$GITHUB_OUTPUT"
+      - name: demo-guard (06:17 Europe/Berlin, never inside 22:00-06:00)
+        id: guard
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          EVENT: ${{ github.event_name }}
+          MODE: ${{ steps.mode.outputs.mode }}
+        run: |
+          set -euo pipefail
+          python3 -m demo_cli guard --event "$EVENT" --schedule "$SCHEDULE" --mode "$MODE" | tee -a "$GITHUB_OUTPUT"
+      - name: Kill switch
+        if: steps.guard.outputs.run == 'true' && (steps.mode.outputs.mode == 'disable' || steps.mode.outputs.mode == 'enable')
+        env:
+          MODE: ${{ steps.mode.outputs.mode }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" = disable ]; then
+            docker compose -p pruefstand-demo -f infra/deploy/demo/compose.yml --profile demo exec -T rag-demo touch /run/demo/disabled
+          else
+            docker compose -p pruefstand-demo -f infra/deploy/demo/compose.yml --profile demo exec -T rag-demo rm -f /run/demo/disabled
+          fi
+          echo "kill switch: $MODE" >> "$GITHUB_STEP_SUMMARY"
+      - name: Pin or unpin
+        if: steps.guard.outputs.run == 'true' && (steps.mode.outputs.mode == 'pin' || steps.mode.outputs.mode == 'unpin')
+        env:
+          MODE: ${{ steps.mode.outputs.mode }}
+        run: python3 -m demo_cli "$MODE" --state-dir "$STATE_DIR" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Resolve the demo-ready release (one anonymous API call)
+        id: resolve
+        if: steps.guard.outputs.run == 'true' && (steps.mode.outputs.mode == 'deploy' || steps.mode.outputs.mode == 'pin' || steps.mode.outputs.mode == 'unpin')
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 -m demo_cli resolve --state-dir "$STATE_DIR" --tag "$TAG" | tee resolve.out
+          cat resolve.out >> "$GITHUB_OUTPUT"
+          grep '^note=' resolve.out | cut -d= -f2- >> "$GITHUB_STEP_SUMMARY"
+      - name: Install cosign
+        if: steps.resolve.outputs.action == 'deploy'
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - name: cosign verify (release identity at the tag), then pull by digest
+        if: steps.resolve.outputs.action == 'deploy'
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          DIGEST: ${{ steps.resolve.outputs.digest }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'
+          printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'
+          cosign verify "$IMAGE@$DIGEST" \
+            --certificate-identity "https://github.com/dheena18/pruefstand/.github/workflows/release.yml@refs/tags/$TAG" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          docker pull "$IMAGE@$DIGEST"
+      - name: Swap rag-demo, (re)start cloudflared, smoke
+        id: swap
+        if: steps.resolve.outputs.action == 'deploy'
+        env:
+          DIGEST: ${{ steps.resolve.outputs.digest }}
+          DEMO_URL: ${{ vars.DEMO_API_URL }}
+        run: |
+          set -euo pipefail
+          export DEMO_IMAGE="$IMAGE@$DIGEST"
+          docker compose -p pruefstand-demo --env-file "$DEMO_ENV_FILE" -f infra/deploy/demo/compose.yml \
+            -f infra/deploy/demo/release.override.yml --profile demo --profile tunnel up -d --wait --no-build
+          infra/deploy/smoke.sh "$DEMO_URL"
+      - name: Record the deploy
+        if: steps.swap.outcome == 'success'
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          DIGEST: ${{ steps.resolve.outputs.digest }}
+        run: python3 -m demo_cli record --state-dir "$STATE_DIR" --tag "$TAG" --digest "$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Roll back to the previous digest
+        if: failure() && steps.resolve.outputs.action == 'deploy' && steps.resolve.outputs.previous != ''
+        env:
+          PREVIOUS: ${{ steps.resolve.outputs.previous }}
+          PREVIOUS_TAG: ${{ steps.resolve.outputs.previous_tag }}
+        run: |
+          set -euo pipefail
+          export DEMO_IMAGE="$IMAGE@$PREVIOUS"
+          docker compose -p pruefstand-demo --env-file "$DEMO_ENV_FILE" -f infra/deploy/demo/compose.yml \
+            -f infra/deploy/demo/release.override.yml --profile demo --profile tunnel up -d --wait --no-build
+          echo "deploy failed; restored $PREVIOUS_TAG ($PREVIOUS)" >> "$GITHUB_STEP_SUMMARY"
+
+  demo-e2e:
+    name: demo-e2e
+    needs: demo-deploy
+    if: always() && needs.demo-deploy.outputs.run == 'true' && needs.demo-deploy.outputs.mode == 'deploy'
+    runs-on: [self-hosted, linux, a40]
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dheena18/pruefstand
+          ref: main
+          persist-credentials: false
+      - name: Try-it e2e (own project pruefstand-demo-e2e; never the public rag-demo)
+        run: scripts/demo/try_e2e.sh

@@ -89,8 +89,10 @@ addopts = "--import-mode=importlib --strict-markers"
 # R9 X4.2 (D177): ONE root list, identical in pythonpath and [tool.mypy] mypy_path; T0.1 copies both verbatim
 pythonpath = ["packages/pruefstand/src", "apps/rag-demo/src", "packages/pruefstand/tests", "apps/rag-demo/tests",
               "scripts", "data", "experiments", "tools", "action", "infra/gpu", "benchmarks",
-              "infra/vm", "infra/cluster", "infra/gate-executor/orchestrator", "infra/gate-executor/llm-proxy"]
-              # R11 Y6.4 (D232): the last four roots hold the Python helpers of T0.6/T0.7/T3.1a/T6.2a
+              "infra/vm", "infra/cluster", "infra/gate-executor/orchestrator", "infra/gate-executor/llm-proxy",
+              "infra/gate-executor/demo"]
+              # R11 Y6.4 (D232): infra/vm .. llm-proxy hold the Python helpers of T0.6/T0.7/T3.1a/T6.2a;
+              # infra/gate-executor/demo the demo-nightly helpers of T8.5 (D1402)
 # make test / make coverage add: --doctest-modules packages/pruefstand/src   (D128)
 # make test / make coverage export LITELLM_LOCAL_MODEL_COST_MAP=True (no remote cost-map fetch in offline runs)
 markers = [
@@ -105,7 +107,7 @@ explicit_package_bases = true
 mypy_path = ["packages/pruefstand/src", "apps/rag-demo/src", "packages/pruefstand/tests", "apps/rag-demo/tests",
              "scripts", "data", "experiments", "tools", "action", "infra/gpu", "benchmarks",
              "infra/vm", "infra/cluster", "infra/gate-executor/orchestrator",
-             "infra/gate-executor/llm-proxy"]   # = pythonpath (R9 X4.2, R11 D232)
+             "infra/gate-executor/llm-proxy", "infra/gate-executor/demo"]   # = pythonpath (R9 X4.2, D232, D1402)
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool", "possibly-undefined"]
 plugins = ["pydantic.mypy"]
@@ -212,7 +214,7 @@ worked numeric example as a doctest. Doctests run in `make test` and `make cover
 
 Scripts and other repo code outside packages (`scripts/`, `data/`, `experiments/`, `tools/`, `action/`,
 `infra/gpu/`, `benchmarks/`, `infra/vm/`, `infra/cluster/`, `infra/gate-executor/orchestrator/`,
-`infra/gate-executor/llm-proxy/`; R11 D232) are on pytest's `pythonpath` **and** mypy's `mypy_path` (one list, §1.1; D129, R9 X4.2);
+`infra/gate-executor/llm-proxy/`; R11 D232; `infra/gate-executor/demo/`, D1402) are on pytest's `pythonpath` **and** mypy's `mypy_path` (one list, §1.1; D129, R9 X4.2);
 their tests import them in-process by module name (e.g. `from check_code_limits import main` for
 `scripts/check_code_limits.py`), never by editing `sys.path`. Modules for optional extras
 (`report/evidence_pdf.py`, `pruefstand.mcp`, framework adapters) import their framework lazily inside functions, so

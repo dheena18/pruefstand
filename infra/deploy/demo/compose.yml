@@ -160,6 +160,8 @@ services:
   rag-demo:
     <<: *rag-demo
     profiles: [demo]
+    # /run/demo holds the kill-switch flag `disabled` (demo-nightly.yml mode disable/enable, T8.5 S6, UI13-11)
+    tmpfs: [/tmp, "/run/demo:uid=10001,mode=0700,size=64k"]
     environment:
       <<: *rag-demo-env
       TRUSTED_PROXY_HOPS: "1"
