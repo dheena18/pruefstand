@@ -3,8 +3,8 @@
 The controller generates a fresh value on every create, sends it as instance env and keeps it only
 in ``$PRUEFSTAND_DATA_ROOT/gpu/secret/instance-secret.json`` (directory 0700 holding nothing
 else, mounted read-only into the ``llm-proxy``): written atomically, mode 0600, deleted on destroy,
-never logged. The orchestrator reads it per attempt (:func:`read_bearer`) for the
-``llm-proxy``; a file wider than 0600 is refused.
+never logged. The ``llm-proxy`` re-reads it per request (D1510); :func:`read_bearer` is the
+controller's own reader, and a file wider than 0600 is refused.
 """
 
 import json

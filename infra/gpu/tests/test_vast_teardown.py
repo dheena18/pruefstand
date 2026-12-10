@@ -1,6 +1,7 @@
 """Idle destroy: copy ONLY /var/log/ollama.log, destroy (never stop), confirm gone (D1512)."""
 
 import inspect
+import json
 from pathlib import Path
 from typing import Any
 
@@ -30,10 +31,15 @@ def _remote(box: Box) -> Remote:
     )
 
 
-def test_only_two_remote_commands_exist_and_the_log_one_reads_only_ollama_log() -> None:
+def test_only_three_fixed_remote_commands_exist_and_only_one_reads_a_file() -> None:
     assert OLLAMA_LOG == "/var/log/ollama.log"
-    assert {c.name for c in RemoteCommand} == {"READ_OLLAMA_LOG", "RESTART_OLLAMA"}
+    assert {c.name for c in RemoteCommand} == {"READ_OLLAMA_LOG", "RESTART_OLLAMA", "GPU_MEMORY"}
     assert RemoteCommand.READ_OLLAMA_LOG.value == f"cat {OLLAMA_LOG}"
+    assert RemoteCommand.GPU_MEMORY.value.startswith(
+        "nvidia-smi --query-gpu=index,memory.used,memory.total"
+    )
+    reads = [c for c in RemoteCommand if "/" in c.value]
+    assert reads == [RemoteCommand.READ_OLLAMA_LOG]
 
 
 def test_no_other_log_path_appears_in_the_controller_sources() -> None:
@@ -101,3 +107,20 @@ def test_destroy_not_confirmed_is_reported() -> None:
 def test_no_stop_call_exists() -> None:
     src: Any = inspect.getsource(teardown)
     assert "stop" not in src.replace("never stop", "")
+
+
+def test_gpu_memory_is_parsed_and_written_without_ids(tmp_path: Path) -> None:
+    from vast.gpu_mem import parse_nvidia_smi, write_gpu_mem
+
+    figures = parse_nvidia_smi(b"0, 20100, 24576\n1, 12000, 24576\n")
+    assert figures == {
+        "gpu0_used_mib": 20100,
+        "gpu0_total_mib": 24576,
+        "gpu1_used_mib": 12000,
+        "gpu1_total_mib": 24576,
+    }
+    assert parse_nvidia_smi(b"garbage\n") == {}
+    path = tmp_path / "gpu-mem.json"
+    write_gpu_mem(path, figures, "2026-12-10T14:00:00Z")
+    assert json.loads(path.read_text("utf-8")) == {"updated_at": "2026-12-10T14:00:00Z", **figures}
+    assert oct(path.stat().st_mode & 0o777) == "0o640"

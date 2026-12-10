@@ -1,10 +1,15 @@
-"""Reads the GPU and disk figures out of ``pruefstand-cluster status``.
+"""GPU memory figures for the bench.
 
-(T3.1a wrapper), the only cluster access.
+On Vast (ADR-0022) the GPU controller writes ``$PRUEFSTAND_DATA_ROOT/gpu/gpu-mem.json`` (override
+``PRUEFSTAND_GPU_MEM``) every minute from ``nvidia-smi`` on the instance; :func:`snapshot` reads it
+and **fails loud** (:class:`VramUnavailable`) when it is missing, stale or empty, so a bench never
+records an empty VRAM row (D1512). :func:`parse_status` still reads the old cluster wrapper's CSV.
 """
 
+import json
+import os
 import re
-import subprocess
+import time
 from pathlib import Path
 
 import yaml
@@ -14,7 +19,12 @@ GIB = 1024**3
 
 _GPU = re.compile(r"^gpu:(\d+),INFO,.*?used_mib=(\d+) total_mib=(\d+)$")
 _DISK = re.compile(r"^disk-models,\w+,free_kb=(\d+)")
-STATUS_CMD = ("sudo", "-n", "-u", "pruefstand", "/usr/local/bin/pruefstand-cluster", "status")
+_FIGURE = re.compile(r"gpu\d+_(used|total)_mib")
+MAX_AGE_S = 180.0
+
+
+class VramUnavailable(RuntimeError):
+    """No fresh GPU memory figures: the bench must not record a VRAM row."""
 
 
 def parse_status(csv: str) -> dict[str, int]:
@@ -32,12 +42,37 @@ def parse_status(csv: str) -> dict[str, int]:
     return out
 
 
-def snapshot() -> dict[str, int]:
-    """Run the wrapper and parse it (needs the VM and sudo for the wrapper; 30 s timeout)."""
-    done = subprocess.run(  # noqa: S603  # reason: fixed argv, no shell, no user input
-        STATUS_CMD, capture_output=True, text=True, timeout=30, check=False
-    )
-    return parse_status(done.stdout)
+def _default_path() -> Path:
+    if os.environ.get("PRUEFSTAND_GPU_MEM"):
+        return Path(os.environ["PRUEFSTAND_GPU_MEM"])
+    return Path(os.environ.get("PRUEFSTAND_DATA_ROOT", "/mnt/pruefstand")) / "gpu" / "gpu-mem.json"
+
+
+def snapshot(path: Path | None = None) -> dict[str, int]:
+    """``gpuN_used_mib`` / ``gpuN_total_mib`` from the controller's file.
+
+    Raises:
+        VramUnavailable: the file is missing, older than 3 min, malformed or holds no GPU.
+    """
+    chosen = path or _default_path()
+    try:
+        age = time.time() - chosen.stat().st_mtime
+        raw = json.loads(chosen.read_text(encoding="utf-8"))
+    except FileNotFoundError as err:
+        raise VramUnavailable("gpu-mem.json is missing; is the GPU controller READY?") from err
+    except (OSError, ValueError) as err:
+        raise VramUnavailable("gpu-mem.json is malformed") from err
+    if age > MAX_AGE_S:
+        msg = f"gpu-mem.json is stale ({age:.0f} s old)"
+        raise VramUnavailable(msg)
+    if not isinstance(raw, dict):
+        raise VramUnavailable("gpu-mem.json is malformed")
+    figures = {k: v for k, v in raw.items() if _FIGURE.fullmatch(k)}
+    if any(not isinstance(v, int) or isinstance(v, bool) for v in figures.values()):
+        raise VramUnavailable("gpu-mem.json is malformed")
+    if not figures:
+        raise VramUnavailable("gpu-mem.json holds no GPU figures")
+    return figures
 
 
 def overhead_gib(size_vram: int, disk_bytes: int) -> float:
