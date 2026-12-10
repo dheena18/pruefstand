@@ -154,7 +154,8 @@ def _demo_deploy(job: Doc) -> list[str]:
         out.append("job demo-deploy: no cosign verify with a pinned --certificate-identity")
     elif swap is None or swap < verify or '@$DIGEST"' not in runs[verify]:
         out.append("job demo-deploy: cosign verify by digest must precede the image swap")
-    if "exec -T rag-demo touch /run/demo/disabled" not in text:
+    switch = [str(s.get("run", "")) for s in steps(job) if "'disable'" in str(s.get("if", ""))]
+    if not switch or "exec -T rag-demo touch /run/demo/disabled" not in switch[0]:
         out.append("job demo-deploy: mode disable must touch /run/demo/disabled (UI13-11)")
     if "demo_cli guard" not in text:
         out.append("job demo-deploy: no demo-guard step")
