@@ -151,8 +151,10 @@ def collect(
     size = write_paired_diffs(parquet, diffs)
     print(f"{len(found)} pairs, {diffs.height} diffs, paired_diffs.parquet {size} bytes")
     issues = temp03_problems(load) if {"churn-temp03-1", "churn-temp03-2"} <= dirs.keys() else []
+    if "ref" not in dirs:
+        print("ref missing: no churn, repeat or cause-switch pair can be checked")
     for name in SCENARIOS:
-        if f"switch-{name}" in dirs:
+        if "ref" in dirs and f"switch-{name}" in dirs:
             found_here = switch_problems(name, load("ref"), load(f"switch-{name}"))
             issues += [f"{name}: {p}" for p in found_here]
     for issue in issues:

@@ -96,3 +96,23 @@ def test_collect_reports_a_sampling_override(
     )
     assert code == 1
     assert "sampling is overridden" in capsys.readouterr().err
+
+
+def test_collect_says_ref_is_missing_and_skips_the_switch_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cases, values = fixture_f0()
+    rows = [{"label": "switch-language", "run_dir": "sl"}, {"label": "ref", "run_dir": None,
+             "status": "failed", "detail": "exit 1"}]  # fmt: skip
+    (tmp_path / "cut.json").write_text(json.dumps(rows), encoding="utf-8")
+    code = collect(
+        tmp_path,
+        [("reindex", Path("a"), Path("b"))],
+        load=lambda _key: make_run("r", cases, values),
+        results=tmp_path / "r",
+        parquet=tmp_path / "p.parquet",
+    )
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "planned pair ref missing: failed: exit 1" in out
+    assert "ref missing: no churn, repeat or cause-switch pair can be checked" in out
