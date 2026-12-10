@@ -1,4 +1,4 @@
-"""Local load/abuse test of the public demo (T8.4 S7, ADR-0012, D1407). Local only, never in CI.
+r"""Local load/abuse test of the public demo (T8.4 S7, ADR-0012, D1407). Local only, never in CI.
 
 Sends ``POST /v1/query`` open-loop at ``--rps`` for ``--seconds`` (one thread per request, so a
 slow generation never slows the schedule), spreading the requests over ``--keys`` client keys
@@ -10,7 +10,7 @@ the peak ``VmRSS`` of that process, then a verdict. Exit 1 when any 5xx other th
 
 Standard library only, so it runs inside the demo container, which publishes no port (D320)::
 
-    docker compose -p pruefstand-demo -f infra/deploy/demo/compose.yml exec -T rag-demo \\
+    docker compose -p pruefstand-demo -f infra/deploy/demo/compose.yml exec -T rag-demo \
         python - --rps 5 --seconds 30 --rss-pid 1 < apps/rag-demo/scripts/abuse_test.py
 """
 
@@ -66,7 +66,8 @@ def forwarded_for(key: int) -> str:
     '203.0.113.1'
     """
     if not 0 <= key < MAX_KEYS:
-        raise ValueError(f"key index {key} outside 0..{MAX_KEYS - 1}")
+        msg = f"key index {key} outside 0..{MAX_KEYS - 1}"
+        raise ValueError(msg)
     return f"203.0.113.{key + 1}"
 
 
@@ -155,7 +156,8 @@ def _positive(kind: type[int] | type[float]) -> Callable[[str], int | float]:
     def parse(text: str) -> int | float:
         value = kind(text)
         if value <= 0:
-            raise argparse.ArgumentTypeError(f"must be > 0, got {text}")
+            msg = f"must be > 0, got {text}"
+            raise argparse.ArgumentTypeError(msg)
         return value
 
     return parse
