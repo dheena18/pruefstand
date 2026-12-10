@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 import pytest
-from model_selection.vram import VramUnavailableError, snapshot
+from model_selection.vram import REHEARSAL_NO_VRAM, VramUnavailableError, snapshot
 
 GOOD = {
     "updated_at": 0,
@@ -59,3 +59,19 @@ def test_the_default_path_follows_the_data_root(
     monkeypatch.delenv("PRUEFSTAND_GPU_MEM", raising=False)
     monkeypatch.setenv("PRUEFSTAND_DATA_ROOT", str(tmp_path))
     assert snapshot()["gpu1_used_mib"] == 12000
+
+
+def test_a_rehearsal_gets_an_explicit_no_vram_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the CPU stand-in (#305) has no GPU and no controller: no raise, no invented figures
+    monkeypatch.setenv("PRUEFSTAND_REHEARSAL", "1")
+    assert snapshot(tmp_path / "missing.json") == {REHEARSAL_NO_VRAM: 1}
+
+
+def test_only_the_exact_rehearsal_flag_skips_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PRUEFSTAND_REHEARSAL", "0")
+    with pytest.raises(VramUnavailableError, match="missing"):
+        snapshot(tmp_path / "missing.json")

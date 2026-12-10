@@ -3,7 +3,9 @@
 On Vast (ADR-0022) the GPU controller writes ``$PRUEFSTAND_DATA_ROOT/gpu/gpu-mem.json`` (override
 ``PRUEFSTAND_GPU_MEM``) every minute from ``nvidia-smi`` on the instance; :func:`snapshot` reads it
 and **fails loud** (:class:`VramUnavailableError`) when it is missing, stale or empty, so a bench
-never records an empty VRAM row (D1512). :func:`parse_status` still reads the old cluster
+never records an empty VRAM row (D1512). Under ``PRUEFSTAND_REHEARSAL=1`` (the CPU stand-in,
+``infra/gpu/rehearse.py``) there is no GPU: :func:`snapshot` returns only the explicit marker
+``{REHEARSAL_NO_VRAM: 1}`` and no figures. :func:`parse_status` still reads the old cluster
 wrapper's CSV.
 """
 
@@ -25,6 +27,7 @@ MAX_AGE_S = 180.0
 
 
 MALFORMED = "gpu-mem.json is malformed"
+REHEARSAL_NO_VRAM = "rehearsal_no_vram"
 
 
 class VramUnavailableError(RuntimeError):
@@ -55,9 +58,14 @@ def _default_path() -> Path:
 def snapshot(path: Path | None = None) -> dict[str, int]:
     """``gpuN_used_mib`` / ``gpuN_total_mib`` from the controller's file.
 
+    Under ``PRUEFSTAND_REHEARSAL=1`` the file is not read and ``{REHEARSAL_NO_VRAM: 1}`` is
+    returned: a rehearsal row says "no VRAM" instead of failing or inventing figures.
+
     Raises:
         VramUnavailableError: the file is missing, older than 3 min, malformed or holds no GPU.
     """
+    if os.environ.get("PRUEFSTAND_REHEARSAL") == "1":
+        return {REHEARSAL_NO_VRAM: 1}
     chosen = path or _default_path()
     try:
         age = time.time() - chosen.stat().st_mtime
