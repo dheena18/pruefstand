@@ -151,7 +151,8 @@ test("first gated case-published run: summary, cases and report.html", async ({
   for (const rel of [`de/runs/${runId}/`, `de/runs/${runId}/cases/`]) {
     const { response, check } = await page404Aware(page, rel);
     expect(response?.status(), rel).toBe(200);
-    await expect(page.locator("main[data-hydrated]")).toBeVisible();
+    // only query-driven pages (the cases list) set data-hydrated; the summary is static
+    if (rel.endsWith("/cases/")) await expect(page.locator("main[data-hydrated]")).toBeVisible();
     await expect(page.locator("h1").first()).toBeVisible();
     await footer(page);
     await check();
