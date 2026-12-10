@@ -10,7 +10,12 @@ import pytest
 from gate_orchestrator.cmd_promote import PollDeps, run_poll
 from gate_orchestrator.github_read import GitHubReadError, PublicRepo
 from gate_orchestrator.jobs import load_gated_paths
-from gate_orchestrator.main_filter import COMPARE_FILES_LIMIT, skip_reason
+from gate_orchestrator.main_filter import (
+    COMPARE_FILES_LIMIT,
+    read_baseline_sha,
+    skip_reason,
+    write_baseline_sha,
+)
 
 GATED = load_gated_paths()
 BASE = "a" * 40
@@ -31,6 +36,8 @@ REPO = Path(__file__).resolve().parents[4]
         (["pruefstand.yaml"], False),  # the trusted gate config moves the eval fingerprint
         (["packages/pruefstand/src/pruefstand/pipeline/fingerprints.py"], False),
         (["datasets/fixtures/slice_v1/cases.jsonl"], False),
+        ([".github/workflows/build-images.yml"], False),  # builds the candidate image
+        (["data/sources.yaml"], False),  # corpus pins
     ],
 )
 def test_skip_reason_only_without_gated_or_eval_paths(files: list[str], *, skipped: bool) -> None:
@@ -165,6 +172,27 @@ def test_a_refused_promotion_does_not_move_the_baseline_sha(tmp_path: Path) -> N
     assert jobs == 1
     sha = (tmp_path / "home" / "state" / "main_baseline_sha").read_text(encoding="utf-8")
     assert sha.strip() == BASE
+
+
+def test_baseline_sha_is_written_atomically_and_validated_on_read(tmp_path: Path) -> None:
+    path = tmp_path / "state" / "main_baseline_sha"
+    assert read_baseline_sha(path) is None
+    write_baseline_sha(path, HEAD)
+    assert read_baseline_sha(path) == HEAD
+    assert [p.name for p in path.parent.iterdir()] == ["main_baseline_sha"]  # no temp file left
+    for bad in ("", "abc", "B" * 40, "a" * 39, "a" * 40 + "/../x", "../" + "a" * 37):
+        path.write_text(bad + "\n", encoding="utf-8")
+        assert read_baseline_sha(path) is None  # never reaches the compare URL
+
+
+def test_write_baseline_sha_refuses_a_non_sha(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="not a commit SHA"):
+        write_baseline_sha(tmp_path / "main_baseline_sha", "main")
+
+
+def test_a_garbled_baseline_sha_means_run(tmp_path: Path) -> None:
+    _, jobs = _poll(tmp_path, _Reader(["docs/x.md"]), "not-a-sha", "promoted r1 to main")
+    assert jobs == 1
 
 
 def test_an_offline_gpu_postpones_the_main_run_without_recording_the_head(tmp_path: Path) -> None:
