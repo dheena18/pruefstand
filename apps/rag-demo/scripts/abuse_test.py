@@ -5,18 +5,22 @@ slow generation never slows the schedule), spreading the requests over ``--keys`
 via ``X-Forwarded-For`` from the documentation range 203.0.113.0/24. It prints the counts per
 HTTP status and error ``code``, the p50/p95 latency of the 2xx answers and, with ``--rss-pid``,
 the peak ``VmRSS`` of that process, then a verdict. Exit 1 when any 5xx other than the 503s
-``budget_exhausted`` / ``demo_disabled`` occurs, a request is lost, or a key went over
-``--rate-per-min`` without a single 429.
+``budget_exhausted`` / ``demo_disabled`` occurs, a request is lost, or a key sent more than
+``--rate-per-min`` requests within 60 s without getting a single 429.
 
-Standard library only, so it runs inside the demo container, which publishes no port (D320)::
+Never run it against the live public demo (project ``pruefstand-demo``): its requests count
+against the real daily budget, so the public demo would answer ``budget_exhausted`` until 00:00
+UTC. Run it inside the test instance ``rag-demo-e2e`` (profile ``e2e``, which has the reset
+route; it keys by the TCP peer, so ``--keys`` has no effect there). Commands: README "Public
+demo mode" and D1407::
 
-    docker compose -p pruefstand-demo -f infra/deploy/demo/compose.yml exec -T rag-demo \
-        python - --rps 5 --seconds 30 --rss-pid 1 < apps/rag-demo/scripts/abuse_test.py
+    $c exec -T rag-demo-e2e python - --rps 5 --seconds 30 --rss-pid 1 < abuse_test.py
 """
 
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import math
 import re
@@ -36,17 +40,19 @@ MAX_KEYS = 253
 TOO_MANY = 429
 SERVER_ERROR = 500
 SUCCESS_CLASS = 2
+WINDOW_S = 60
 QUESTION = "Welche Kündigungsfrist gilt für einen Mietvertrag?"
 
 
 @dataclass(frozen=True)
 class Result:
-    """One request: HTTP status (0 = no response), error code, client key index, latency."""
+    """One request: HTTP status (0 = no response), code, key index, latency, send offset (s)."""
 
     status: int
     code: str | None
     key: int
     latency_s: float
+    sent_s: float = 0.0
 
 
 class Summary(TypedDict):
@@ -117,18 +123,44 @@ def summarise(results: list[Result]) -> Summary:
     )
 
 
-def problems(results: list[Result], *, rate_per_min: int) -> list[str]:
-    """What fails the run: unexpected 5xx, lost requests, a key over the limit without a 429."""
+def over_limit(sent_s: list[float], rate_per_min: int) -> bool:
+    """Whether more than ``rate_per_min`` sends fall into one 60 s window.
+
+    >>> over_limit([0.0, 1.0, 2.0], 2), over_limit([0.0, 30.0, 60.0], 2)
+    (True, False)
+    """
+    times = sorted(sent_s)
+    first = 0
+    for last, moment in enumerate(times):
+        while moment - times[first] >= WINDOW_S:
+            first += 1
+        if last - first + 1 > rate_per_min:
+            return True
+    return False
+
+
+def problems(results: list[Result], *, rate_per_min: int, sent: int | None = None) -> list[str]:
+    """What fails the run: unexpected 5xx, lost requests, a key over the limit without a 429.
+
+    ``sent`` is the number of requests fired; results missing from it count as lost.
+    """
     bad = Counter(
         _label(r)
         for r in results
         if r.status == 0 or (r.status >= SERVER_ERROR and (r.status, r.code) not in ALLOWED_5XX)
     )
     found = [f"{label} x{n}" for label, n in sorted(bad.items())]
-    per_key = Counter(r.key for r in results)
-    over = sorted(k for k, n in per_key.items() if n > rate_per_min)
-    if over and not any(r.status == TOO_MANY for r in results):
-        found.append(f"no 429 although key(s) {over} sent more than {rate_per_min} requests")
+    if sent is not None and sent > len(results):
+        found.append(f"lost x{sent - len(results)} (no result: the request thread died)")
+    for key in sorted({r.key for r in results}):
+        mine = [r for r in results if r.key == key]
+        if over_limit([r.sent_s for r in mine], rate_per_min) and not any(
+            r.status == TOO_MANY for r in mine
+        ):
+            found.append(
+                f"no 429 for key {key} although it sent more than {rate_per_min} requests"
+                f" within {WINDOW_S} s"
+            )
     return found
 
 
@@ -181,6 +213,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return args
 
 
+def total_requests(args: argparse.Namespace) -> int:
+    """How many requests the schedule fires (at least one)."""
+    return max(1, round(args.rps * args.seconds))
+
+
 def send(args: argparse.Namespace, index: int) -> Result:
     """Send request ``index`` and classify the answer (never raises for HTTP or network errors)."""
     key = index % args.keys
@@ -196,9 +233,15 @@ def send(args: argparse.Namespace, index: int) -> Result:
             status, code = response.status, None
     except urllib.error.HTTPError as err:
         status, code = err.code, error_code(err.read())
-    except (urllib.error.URLError, TimeoutError, ConnectionError) as err:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as err:
         status, code = 0, f"connection_error ({type(err).__name__})"
-    return Result(status=status, code=code, key=key, latency_s=time.monotonic() - start)
+    return Result(
+        status=status,
+        code=code,
+        key=key,
+        latency_s=time.monotonic() - start,
+        sent_s=index / args.rps,
+    )
 
 
 def _sample_rss(pid: int, stop: threading.Event, peak: list[int]) -> None:
@@ -213,7 +256,7 @@ def _sample_rss(pid: int, stop: threading.Event, peak: list[int]) -> None:
 
 def run(args: argparse.Namespace) -> list[Result]:
     """Fire the open-loop schedule and wait for every answer; results in send order."""
-    total = max(1, round(args.rps * args.seconds))
+    total = total_requests(args)
     results: list[Result | None] = [None] * total
 
     def one(i: int) -> None:
@@ -243,7 +286,7 @@ def main(argv: list[str]) -> int:
     stop.set()
     if sampler is not None:
         sampler.join()
-    found = problems(results, rate_per_min=args.rate_per_min)
+    found = problems(results, rate_per_min=args.rate_per_min, sent=total_requests(args))
     rss = peak[0] if args.rss_pid is not None and peak[0] else None
     sys.stdout.write(report(summarise(results), rss_peak_kib=rss, found=found))
     return 1 if found else 0
