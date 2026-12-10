@@ -33,20 +33,26 @@ def _remote(box: Box) -> Remote:
     )
 
 
-def test_only_three_fixed_remote_commands_exist_and_only_one_reads_a_file() -> None:
+def test_only_four_fixed_remote_commands_exist_and_only_two_read_a_file() -> None:
     assert OLLAMA_LOG == "/var/log/ollama.log"
-    assert {c.name for c in RemoteCommand} == {"READ_OLLAMA_LOG", "RESTART_OLLAMA", "GPU_MEMORY"}
+    assert {c.name for c in RemoteCommand} == {
+        "READ_OLLAMA_LOG",
+        "RESTART_OLLAMA",
+        "GPU_MEMORY",
+        "TEMPLATE_ENV",
+    }
     assert RemoteCommand.READ_OLLAMA_LOG.value == f"cat {OLLAMA_LOG}"
     assert RemoteCommand.GPU_MEMORY.value.startswith(
         "nvidia-smi --query-gpu=index,memory.used,memory.total"
     )
     reads = [c for c in RemoteCommand if "/" in c.value]
-    assert reads == [RemoteCommand.READ_OLLAMA_LOG]
+    assert reads == [RemoteCommand.READ_OLLAMA_LOG, RemoteCommand.TEMPLATE_ENV]
+    assert RemoteCommand.TEMPLATE_ENV.value.split(" | ")[0] == "tr '\\0' '\\n' < /proc/1/environ"
 
 
 def test_no_other_log_path_appears_in_the_controller_sources() -> None:
     for module in (remote, teardown):
-        src = inspect.getsource(module)
+        src = inspect.getsource(module).replace("PORTAL_CONFIG", "")  # an env name, not a log
         for forbidden in ("caddy", "portal", "onstart", "boot", "/var/log/portal", "supervisor/"):
             assert forbidden not in src.lower().replace("boot timeout", ""), (module, forbidden)
 

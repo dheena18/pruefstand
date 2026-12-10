@@ -19,8 +19,17 @@ class ReadyError(RuntimeError):
     """The instance is not ready; the ladder decides what happens next."""
 
 
-class JudgeDigestError(ReadyError):
-    """The judge digest differs from the pinned one: stop and report, never retry elsewhere."""
+class DigestMismatchError(ReadyError):
+    """A served digest differs from the catalogue pin: BREAKER, never retried on another host.
+
+    Another host pulls the same registry blob, so a retry cannot help, and the served digests are
+    part of the eval fingerprint (``judge_serving``): a recreated instance in the middle of a block
+    must serve exactly the same models (D1512).
+    """
+
+
+class JudgeDigestError(DigestMismatchError):
+    """The judge digest differs from the pinned one: stop and report before any judged run."""
 
 
 @dataclass(frozen=True)
@@ -96,7 +105,7 @@ def check_digests(authed: Transport, serve: ServeSet) -> None:
             msg = f"STOP: judge {tag} digest differs from the pin; report before any judged run"
             raise JudgeDigestError(msg)
         msg = f"{tag}: digest differs from the catalogue pin"
-        raise ReadyError(msg)
+        raise DigestMismatchError(msg)
 
 
 def preload(authed: Transport, serve: ServeSet) -> None:

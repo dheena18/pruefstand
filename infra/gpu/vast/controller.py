@@ -21,7 +21,7 @@ from vast.controller_state import State
 from vast.health import Action, Ladder
 from vast.instance_secret import create_instance, delete_secret, read_bearer
 from vast.offers import offer_query, rank_offers
-from vast.ready import JudgeDigestError, ReadyError
+from vast.ready import DigestMismatchError, ReadyError
 from vast.vast_api import VastApiError
 
 BOOT_TIMEOUT_S = 15 * 60
@@ -124,7 +124,7 @@ class Controller:
         assert self.bearer is not None  # noqa: S101
         try:
             self.d.ready(self.bearer)
-        except JudgeDigestError as err:
+        except DigestMismatchError as err:
             self._breaker(str(err), now)
             return
         except ReadyError as err:
@@ -255,6 +255,9 @@ class Controller:
                 f"BREAKER: 2 failed recreates in a row; block {block} failed, nothing is created"
             )
             return
+        # recreate for the ACTIVE block only (never a new one); lock-free by design, never READY
+        # until the new instance passes the same ready checks (D1512 (i)-(iii))
+        self.d.alert(f"recreate for active block {block}: gpu.lock not probed (mid-block)")
         self._go(State.IDLE, now)
         self._create(block, now)
 

@@ -12,7 +12,7 @@ from vast.controller import BOOT_TIMEOUT_S, Controller
 from vast.controller_deps import Deps
 from vast.controller_files import Files
 from vast.controller_state import State
-from vast.ready import JudgeDigestError, ReadyError
+from vast.ready import DigestMismatchError, JudgeDigestError, ReadyError
 from vast.vast_api import Endpoints, VastApiError
 
 QUEUE = load_queue(Path(__file__).resolve().parents[1] / "vast" / "queue.yaml")
@@ -343,3 +343,48 @@ def test_the_secret_stays_until_the_destroy_is_confirmed(world: World) -> None:
     ctl.tick(120 + 10 * 60)  # idle teardown, destroy not confirmed
     assert world.files.secret.exists()
     assert any("NOT confirmed" in a for a in world.alerts)
+
+
+def _recreate_mid_block(world: World) -> Controller:
+    ctl = _ready(world)
+    for _ in range(4):  # 3 -> restart Ollama, the 4th -> recreate on another host
+        world.files.signal_job_failed()
+    ctl.tick(180)
+    assert world.files.blacklist() == {11}
+    assert _st(ctl) is State.CREATING
+    assert world.forwarder_bearer() is None
+    return ctl
+
+
+def test_a_mid_block_recreate_is_never_ready_before_its_checks(world: World) -> None:
+    # (i) during the recreate the state is never READY/RUNNING and the forwarder has no bearer
+    ctl = _recreate_mid_block(world)
+    world.vast_status = "loading"
+    seen = []
+    for t in (240, 300):
+        ctl.tick(t)
+        seen.append(_st(ctl))
+        assert world.forwarder_bearer() is None
+    assert seen == [State.BOOTING, State.BOOTING]
+    assert any("recreate for active block 1" in a for a in world.alerts)
+    world.vast_status = "running"
+    ctl.tick(360)
+    assert _st(ctl) is State.PULLING
+    assert world.forwarder_bearer() is None
+    ctl.tick(420)
+    assert _st(ctl) is State.READY
+    assert world.forwarder_bearer() == world.created[-1][1]["WEB_PASSWORD"]
+    assert world.files.pending_request() is None  # tied to the active block, no new one
+
+
+@pytest.mark.parametrize("model", ["generator", "embed"])
+def test_a_digest_mismatch_after_a_recreate_is_a_breaker(world: World, model: str) -> None:
+    # (ii) the new instance must serve the same digests (judge_serving is in the fingerprint)
+    ctl = _recreate_mid_block(world)
+    world.ready_errors = [DigestMismatchError(f"{model}: digest differs from the catalogue pin")]
+    ctl.tick(240)
+    assert _st(ctl) is State.PULLING
+    ctl.tick(300)
+    assert _st(ctl) is State.BREAKER
+    assert len(world.created) == 2  # no third instance
+    assert any("STOP" in a and "digest" in a for a in world.alerts)
