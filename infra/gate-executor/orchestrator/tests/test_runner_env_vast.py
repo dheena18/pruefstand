@@ -1,8 +1,8 @@
-"""runner-env-keys.sh --vast (ADR-0022, D1507): hidden prompts for the four Vast values.
+"""runner-env-keys.sh --vast (ADR-0022, D1507): hidden prompts for the Vast, Cloudflare and alert values (D1514).
 
 The owner runs the script from stdin (``bash -s -- --vast <file> < runner-env-keys.sh``), so the
 prompts read the terminal (``/dev/tty``); tests point ``RUNNER_ENV_TTY`` at a file instead. A value
-is never printed, all four are checked before anything is written, and an existing key is kept.
+is never printed, all are checked before anything is written, and an existing key is kept.
 Only fake files and reserved test names (``*.test``) are used.
 """
 
@@ -14,12 +14,24 @@ import pytest
 
 KEYS = Path(__file__).resolve().parents[2] / "host" / "runner-env-keys.sh"
 GENERATED = ("PRUEFSTAND_NONCE_KEY", "PRUEFSTAND_CANDIDATE_API_KEY", "QDRANT_READ_ONLY_API_KEY")
-VAST = ("VAST_API_KEY", "PRUEFSTAND_GPU_BEARER_TOKEN", "PRUEFSTAND_GPU_TUNNEL_HOST", "VAST_TEMPLATE_ID")
+# D1514: the bearer is per instance (controller state), so it is no longer asked for here.
+VAST = (
+    "VAST_API_KEY",
+    "PRUEFSTAND_GPU_TUNNEL_HOST",
+    "VAST_TEMPLATE_ID",
+    "PRUEFSTAND_CF_API_TOKEN",
+    "PRUEFSTAND_CF_ACCOUNT_ID",
+    "PRUEFSTAND_CF_TUNNEL_ID",
+    "PRUEFSTAND_ALERT_TOKEN",
+)
 GOOD = {
     "VAST_API_KEY": "f" * 64,
-    "PRUEFSTAND_GPU_BEARER_TOKEN": "Tok3n-For.Tests~only+padding/xyz=0123456789",
     "PRUEFSTAND_GPU_TUNNEL_HOST": "gpu.pruefstand.test",
     "VAST_TEMPLATE_ID": "0123456789abcdef0123456789abcdef",
+    "PRUEFSTAND_CF_API_TOKEN": "Cf_Test-Token" + "x" * 27,
+    "PRUEFSTAND_CF_ACCOUNT_ID": "abcdef0123456789abcdef0123456789",
+    "PRUEFSTAND_CF_TUNNEL_ID": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
+    "PRUEFSTAND_ALERT_TOKEN": "github_pat_" + "A1b2_" * 16,
 }
 
 
@@ -56,7 +68,7 @@ def entries(path: Path) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("stdin", [True, False])
-def test_vast_mode_asks_for_the_four_values_and_never_prints_one(
+def test_vast_mode_asks_for_every_value_and_never_prints_one(
     tmp_path: Path, env_file: Path, stdin: bool
 ) -> None:
     done = run(env_file, answers(tmp_path, GOOD), stdin=stdin)
@@ -89,9 +101,11 @@ def test_present_values_are_kept_and_nothing_is_asked(tmp_path: Path, env_file: 
     [
         ("VAST_API_KEY", "short"),
         ("VAST_API_KEY", "f" * 63 + " "),
-        ("PRUEFSTAND_GPU_BEARER_TOKEN", "too-short-token"),
-        ("PRUEFSTAND_GPU_BEARER_TOKEN", "a" * 40 + ";b"),  # Caddy strips ';' from the token
-        ("PRUEFSTAND_GPU_BEARER_TOKEN", "a" * 40 + "$HOME"),
+        ("PRUEFSTAND_CF_API_TOKEN", "short"),
+        ("PRUEFSTAND_CF_API_TOKEN", "a" * 40 + "$HOME"),
+        ("PRUEFSTAND_CF_ACCOUNT_ID", "ABCDEF0123456789abcdef0123456789"),
+        ("PRUEFSTAND_CF_TUNNEL_ID", "not-a-uuid"),
+        ("PRUEFSTAND_ALERT_TOKEN", "ghp_" + "a" * 36),  # a classic PAT: fine-grained only
         ("PRUEFSTAND_GPU_TUNNEL_HOST", "https://gpu.pruefstand.test"),
         ("PRUEFSTAND_GPU_TUNNEL_HOST", "GPU.pruefstand.test"),
         ("PRUEFSTAND_GPU_TUNNEL_HOST", "192.0.2.10"),
@@ -139,9 +153,9 @@ def test_without_the_flag_nothing_is_asked(tmp_path: Path, env_file: Path) -> No
 
 def test_an_empty_vast_line_is_refused_like_the_generated_keys(tmp_path: Path) -> None:
     path = tmp_path / "runner.env"
-    path.write_text("PRUEFSTAND_GPU_BEARER_TOKEN=\n", encoding="utf-8")
+    path.write_text("PRUEFSTAND_CF_TUNNEL_ID=\n", encoding="utf-8")
     path.chmod(0o600)
     done = run(path, answers(tmp_path, GOOD))
     assert done.returncode == 2
     assert "empty" in done.stderr
-    assert path.read_text(encoding="utf-8") == "PRUEFSTAND_GPU_BEARER_TOKEN=\n"
+    assert path.read_text(encoding="utf-8") == "PRUEFSTAND_CF_TUNNEL_ID=\n"

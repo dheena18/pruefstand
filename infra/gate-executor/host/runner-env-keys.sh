@@ -3,8 +3,9 @@
 # PRUEFSTAND_CANDIDATE_API_KEY and QDRANT_READ_ONLY_API_KEY to the runner's env file when they are missing;
 # never prints a value, never changes an existing line.
 # --vast (ADR-0022) also asks, with hidden prompts on the terminal, for each of VAST_API_KEY,
-# PRUEFSTAND_GPU_BEARER_TOKEN (= the Vast account's WEB_PASSWORD), PRUEFSTAND_GPU_TUNNEL_HOST and
-# VAST_TEMPLATE_ID that is missing; all answers are checked before anything is written (exit 2, file
+# PRUEFSTAND_GPU_TUNNEL_HOST, VAST_TEMPLATE_ID, PRUEFSTAND_CF_API_TOKEN (Cloudflare Tunnel read only),
+# PRUEFSTAND_CF_ACCOUNT_ID, PRUEFSTAND_CF_TUNNEL_ID and PRUEFSTAND_ALERT_TOKEN that is missing (D1507,
+# D1514; the GPU bearer is per instance, written by the controller, never here); all answers are checked before anything is written (exit 2, file
 # unchanged, the value never shown). RUNNER_ENV_TTY overrides /dev/tty (tests only).
 # Owner, on the VM, as the file's owner (the script is read from stdin):
 #   sudo -u pruefstand bash -s -- /home/pruefstand/runner.env < infra/gate-executor/host/runner-env-keys.sh
@@ -27,14 +28,18 @@ file="${1:-/home/pruefstand/runner.env}"
 keys=(PRUEFSTAND_NONCE_KEY PRUEFSTAND_CANDIDATE_API_KEY QDRANT_READ_ONLY_API_KEY)
 die() { echo "runner-env-keys: $1" >&2; exit 2; }
 # Entered by the owner (D1507); the shapes keep runner.env parsing trivial and catch paste errors.
-vast_keys=(VAST_API_KEY PRUEFSTAND_GPU_BEARER_TOKEN PRUEFSTAND_GPU_TUNNEL_HOST VAST_TEMPLATE_ID)
+vast_keys=(VAST_API_KEY PRUEFSTAND_GPU_TUNNEL_HOST VAST_TEMPLATE_ID PRUEFSTAND_CF_API_TOKEN
+  PRUEFSTAND_CF_ACCOUNT_ID PRUEFSTAND_CF_TUNNEL_ID PRUEFSTAND_ALERT_TOKEN)
 HOST_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
 bad_value() {  # $1 key, $2 value; prints why the value is refused (never the value), or nothing
   case "$1" in
     VAST_API_KEY) [[ "$2" =~ ^[A-Za-z0-9_-]{32,128}$ ]] || echo "not a Vast API key (32-128 of A-Z a-z 0-9 _ -)" ;;
-    PRUEFSTAND_GPU_BEARER_TOKEN)
-      [[ "$2" =~ ^[A-Za-z0-9._~+/=-]{32,256}$ ]] \
-        || echo "not a bearer token (32-256 of A-Z a-z 0-9 . _ ~ + / = -; Caddy strips ';')" ;;
+    PRUEFSTAND_CF_API_TOKEN) [[ "$2" =~ ^[A-Za-z0-9_-]{40,64}$ ]] || echo "not a Cloudflare API token (40-64 of A-Z a-z 0-9 _ -)" ;;
+    PRUEFSTAND_CF_ACCOUNT_ID) [[ "$2" =~ ^[0-9a-f]{32}$ ]] || echo "not a Cloudflare account id (32 lowercase hex)" ;;
+    PRUEFSTAND_CF_TUNNEL_ID)
+      [[ "$2" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || echo "not a tunnel id (lowercase UUID)" ;;
+    PRUEFSTAND_ALERT_TOKEN)
+      [[ "$2" =~ ^github_pat_[A-Za-z0-9_]{60,120}$ ]] || echo "not a fine-grained GitHub token (github_pat_...)" ;;
     PRUEFSTAND_GPU_TUNNEL_HOST)
       if ! [[ "$2" =~ $HOST_RE ]] || [ "${#2}" -gt 253 ]; then
         echo "not a lowercase host name (no scheme, path, port or IP)"
