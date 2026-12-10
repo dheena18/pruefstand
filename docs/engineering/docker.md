@@ -45,7 +45,7 @@ syntax only (no BuildKit-only features), so it also builds on the VM, whose Dock
 | `HEALTHCHECK_CMD` | `NONE` | shell command that exits 0 when healthy; `NONE` = placeholder for images with no service to probe (CLI/Action images): the image `HEALTHCHECK` then always passes and claims no check |
 | `GIT_SHA` | `unknown` | label `org.opencontainers.image.revision` and env `GIT_SHA` (PR head SHA in CI, X2.4) |
 
-Stages: `base` (`python:3.12-slim-bookworm@sha256:...`), `builder` (uv from `ghcr.io/astral-sh/uv:<ver>@sha256:...`,
+Stages: `base` (`python:3.12-slim-bookworm@sha256:...` plus one `apt-get update && apt-get upgrade -y --no-install-recommends` layer for Debian security fixes newer than the digest, D1321), `builder` (uv from `ghcr.io/astral-sh/uv:<ver>@sha256:...`,
 venv in `/app/.venv`), `runtime` (venv only, `USER 10001`, OCI labels). Base and uv digests are in
 `decisions.md` ("Pinned versions"); hadolint (`.hadolint.yaml`, threshold `warning`) and Trivy gate them in
 `build-images.yml`. Smoke test: `make image-smoke && docker run --rm pruefstand-smoke --help` (parallel worktrees: `SMOKE_TAG=<tag>`). The sketch below
@@ -53,6 +53,7 @@ shows the shape with a service healthcheck (rag-demo, T1.13):
 
 ```dockerfile
 FROM python:3.12-slim-bookworm@sha256:<digest> AS base
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 FROM base AS builder
 COPY --from=ghcr.io/astral-sh/uv:<version>@sha256:<digest> /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/app/.venv
