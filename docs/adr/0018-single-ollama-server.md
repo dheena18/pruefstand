@@ -1,6 +1,7 @@
 # 0018 — One Ollama server on the cluster for both A40s
 
-- Status: Accepted (amended by [ADR-0019](0019-local-model-storage-small-disk.md), 2026-10-31: model dir on the
+- Status: Accepted; items 1, 5 and 7 (the cluster host, its start script, the tunnel) superseded by
+  [ADR-0022](0022-on-demand-vast-gpus.md) (2026-12-10). Amended by [ADR-0019](0019-local-model-storage-small-disk.md), 2026-10-31: model dir on the
   cluster disk, `OLLAMA_KV_CACHE_TYPE=q8_0`, the owner's `~/start-ollama.sh` as start script, one judge, no datagen mode)
 - Date: 2026-10-31
 - Tasks: T0.6, T0.7, T3.1a, T3.1b, T5.1, T5.2a, T6.2a, T6.2b
