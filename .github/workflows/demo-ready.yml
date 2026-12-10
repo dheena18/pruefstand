@@ -88,7 +88,7 @@ jobs:
           PROBE_IMAGE_REF: ghcr.io/dheena18/rag-demo
         run: |
           export PROBE_IMAGE="$PROBE_IMAGE_REF@$DIGEST"
-          docker compose -f infra/deploy/demo/compose.yml -f infra/deploy/demo/compose.probe.yml \
+          docker compose -f infra/deploy/demo/compose.yml -f infra/deploy/demo/leakprobe.override.yml \
             --profile demo up -d --wait --no-build
       - name: Build the probe set and run it
         run: |
@@ -103,10 +103,10 @@ jobs:
           uv run python scripts/deploy/check_leak_probes.py "$run_dir" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Logs
         if: always()
-        run: docker compose -f infra/deploy/demo/compose.yml -f infra/deploy/demo/compose.probe.yml --profile demo logs --tail=200
+        run: docker compose -f infra/deploy/demo/compose.yml -f infra/deploy/demo/leakprobe.override.yml --profile demo logs --tail=200
       - name: Down
         if: always()
-        run: docker compose -f infra/deploy/demo/compose.yml -f infra/deploy/demo/compose.probe.yml --profile demo down -v --remove-orphans
+        run: docker compose -f infra/deploy/demo/compose.yml -f infra/deploy/demo/leakprobe.override.yml --profile demo down -v --remove-orphans
 
   release-demo-ready:
     needs: [fetch-artefacts, pre-deploy-leak-probes]
