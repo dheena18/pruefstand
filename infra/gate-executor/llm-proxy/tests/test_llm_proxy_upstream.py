@@ -1,8 +1,9 @@
 """llm-proxy https upstream with the bearer (ADR-0022, D1503, D1507, D1510).
 
 The proxy reaches the Vast instance as ``https://$PRUEFSTAND_GPU_TUNNEL_HOST`` and adds
-``Authorization: Bearer <PRUEFSTAND_GPU_BEARER_TOKEN>`` itself, only in that header and never in a
-URL; the candidate's own key never goes upstream. A plain-http upstream never carries the bearer.
+``Authorization: Bearer <per-instance bearer>`` itself, read per request from the controller's
+read-only mounted ``instance-secret.json`` (D1514), only in that header and never in a URL; the
+candidate's own key never goes upstream. No file or no host -> 503 "gpu offline", never a crash. A plain-http upstream never carries the bearer.
 An upstream 401/403 is the proxy's problem, not the candidate's (502). At most 3 generator
 requests are in flight (qwen35 does not batch; D1503), and an upstream call is stuck after 95 s.
 The fake upstream is plain http on 127.0.0.1 (the config is built directly); no network.
@@ -75,14 +76,24 @@ def seen() -> Seen:
     return Seen()
 
 
+def _secret(path: Path, bearer: str = BEARER) -> Path:
+    path.write_text(json.dumps({"bearer": bearer}), encoding="utf-8")
+    return path
+
+
 @pytest.fixture
-def port(seen: Seen) -> Iterator[int]:
+def secret(tmp_path: Path) -> Path:
+    return _secret(tmp_path / "instance-secret.json")
+
+
+@pytest.fixture
+def port(seen: Seen, secret: Path) -> Iterator[int]:
     up = _server(seen)
     cfg = proxy.ProxyConfig(
         key=KEY,
         policy=build_policy(CATALOGUE, [GEN, EMB]),
         upstream=f"http://127.0.0.1:{up.server_address[1]}",
-        bearer=BEARER,  # built directly: check_upstream never pairs a bearer with http
+        bearer_file=str(secret),  # built directly: check_upstream never pairs a bearer with http
         timeout_s=5,
     )
     server = proxy.serve(cfg, ("127.0.0.1", 0))
@@ -155,52 +166,105 @@ def test_embeddings_are_not_held_behind_the_generator_limit(port: int, seen: See
     assert seen.peak == 5
 
 
+def test_a_new_instance_bearer_is_used_without_a_restart(
+    port: int, seen: Seen, secret: Path
+) -> None:
+    _post(port, "/api/chat", _chat())
+    _secret(secret, "Another-Bearer-For-The-Next-Instance-0123456789")
+    _post(port, "/api/chat", _chat())
+    assert [h["Authorization"] for h in seen.headers] == [
+        f"Bearer {BEARER}",
+        "Bearer Another-Bearer-For-The-Next-Instance-0123456789",
+    ]
+
+
+@pytest.mark.parametrize("content", [None, "{", '{"bearer": "short"}', '{"bearer": "a b"}'])
+def test_no_valid_bearer_file_is_gpu_offline(
+    port: int, seen: Seen, secret: Path, content: str | None
+) -> None:
+    if content is None:
+        secret.unlink()
+    else:
+        secret.write_text(content, encoding="utf-8")
+    assert _post(port, "/api/chat", _chat()) == (503, {"error": "gpu offline"})
+    assert seen.headers == []
+
+
+def test_no_tunnel_host_is_gpu_offline_not_a_crash(tmp_path: Path, secret: Path) -> None:
+    up = upstream.check_upstream("https://", str(secret))
+    assert up.base is None
+    fwd = upstream.Forward("POST", "/api/chat", b"{}")
+    assert upstream.forward(up, fwd, 1.0) == (503, b'{"error": "gpu offline"}')
+
+
+def test_the_proxy_refuses_to_run_as_root() -> None:
+    with pytest.raises(SystemExit, match="root"):
+        proxy.refuse_root(0)
+    proxy.refuse_root(10001)
+
+
 def test_the_stuck_cap_is_95_seconds() -> None:
     assert proxy.UPSTREAM_TIMEOUT_S == 95.0
 
 
-def test_https_upstream_needs_a_bearer_and_a_dns_name() -> None:
-    up = upstream.check_upstream(f"https://{HOST}", BEARER)
-    assert (up.base, up.bearer) == (f"https://{HOST}", BEARER)
-    assert upstream.check_upstream(f"https://{HOST}/", BEARER).base == f"https://{HOST}"
+FILE = "/run/pruefstand-gpu/instance-secret.json"
+
+
+def test_https_upstream_needs_a_bearer_file_and_a_dns_name() -> None:
+    up = upstream.check_upstream(f"https://{HOST}", FILE)
+    assert (up.base, str(up.bearer_file)) == (f"https://{HOST}", FILE)
+    assert upstream.check_upstream(f"https://{HOST}/", FILE).base == f"https://{HOST}"
 
 
 @pytest.mark.parametrize(
-    ("url", "bearer"),
+    ("url", "bearer_file"),
     [
-        (f"https://{HOST}", None),  # https without the bearer
-        ("http://172.17.0.1:11434", BEARER),  # the bearer never travels in clear
-        ("https://192.0.2.10", BEARER),  # an IP has no certificate for the tunnel
-        (f"https://{HOST}/api", BEARER),
-        (f"https://{HOST}?token=x", BEARER),
-        (f"https://user@{HOST}", BEARER),
-        ("https://GPU.Pruefstand.test", BEARER),
-        (f"https://{HOST}", "short"),
-        (f"https://{HOST}", "a" * 40 + ";b"),
+        (f"https://{HOST}", None),  # https without the bearer file
+        ("http://172.17.0.1:11434", FILE),  # the bearer never travels in clear
+        ("https://192.0.2.10", FILE),  # an IP has no certificate for the tunnel
+        (f"https://{HOST}/api", FILE),
+        (f"https://{HOST}?token=x", FILE),
+        (f"https://user@{HOST}", FILE),
+        ("https://GPU.Pruefstand.test", FILE),
+        (f"https://{HOST}", "relative/secret.json"),
     ],
 )
-def test_bad_upstream_settings_refuse_to_start(url: str, bearer: str | None) -> None:
+def test_bad_upstream_settings_refuse_to_start(url: str, bearer_file: str | None) -> None:
     with pytest.raises(ValueError, match="LLM_PROXY_UPSTREAM"):
-        upstream.check_upstream(url, bearer)
+        upstream.check_upstream(url, bearer_file)
 
 
-def test_config_from_env_reads_the_https_upstream_and_bearer() -> None:
+def test_the_bearer_shape_is_the_controllers_contract() -> None:
+    assert upstream.BEARER_RE.fullmatch("x" * 43)  # secrets.token_urlsafe(32)
+    assert not upstream.BEARER_RE.fullmatch("x" * 31)
+
+
+def test_config_from_env_reads_the_https_upstream_and_bearer_file() -> None:
     policy = json.dumps({GEN: next(e for e in CATALOGUE if e["tag"] == GEN)})
     env = {
         "PRUEFSTAND_CANDIDATE_API_KEY": KEY,
         "LLM_PROXY_POLICY": policy,
         "LLM_PROXY_UPSTREAM": f"https://{HOST}",
-        "LLM_PROXY_UPSTREAM_BEARER": BEARER,
+        "LLM_PROXY_BEARER_FILE": FILE,
     }
     cfg = proxy.config_from_env(env)
-    assert (cfg.upstream, cfg.bearer) == (f"https://{HOST}", BEARER)
+    assert (cfg.upstream, cfg.bearer_file) == (f"https://{HOST}", FILE)
     assert BEARER not in repr(cfg)
+    assert BEARER not in repr(upstream.check_upstream(f"https://{HOST}", FILE))
 
 
-def test_compose_takes_host_and_bearer_from_runner_env() -> None:
+def test_compose_mounts_the_secret_dir_read_only_and_needs_no_gpu_to_start() -> None:
     compose = yaml.safe_load((ROOT / "infra/gate-executor/compose.executor.yml").read_text("utf-8"))
-    env = compose["services"]["llm-proxy"]["environment"]
-    assert env["LLM_PROXY_UPSTREAM"].startswith("https://${PRUEFSTAND_GPU_TUNNEL_HOST:?")
-    assert env["LLM_PROXY_UPSTREAM_BEARER"].startswith("${PRUEFSTAND_GPU_BEARER_TOKEN:?per attempt")
+    svc = compose["services"]["llm-proxy"]
+    env = svc["environment"]
+    assert env["LLM_PROXY_UPSTREAM"] == "https://${PRUEFSTAND_GPU_TUNNEL_HOST:-}"
+    assert env["LLM_PROXY_BEARER_FILE"] == "/run/pruefstand-gpu/instance-secret.json"
+    assert "LLM_PROXY_UPSTREAM_BEARER" not in env
+    assert "PRUEFSTAND_GPU_BEARER_TOKEN" not in json.dumps(svc)
+    (vol,) = svc["volumes"]
+    assert vol["target"] == "/run/pruefstand-gpu"
+    assert vol["read_only"] is True
+    assert vol["source"] == "${PRUEFSTAND_DATA_ROOT:-/mnt/pruefstand}/gpu/secret"
+    assert vol["bind"] == {"create_host_path": False}
     dockerfile = (ROOT / "infra/gate-executor/llm-proxy/Dockerfile").read_text("utf-8")
     assert "llm_proxy_upstream.py" in dockerfile

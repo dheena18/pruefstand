@@ -3,8 +3,9 @@
 The candidate's only route to the one Ollama server (T6.2a S4b; D206, D242, D252, ADR-0018; contract:
 `docs/architecture/interfaces.md` §1.5). Trusted, stdlib only, built on the VM from the private executor checkout.
 
-- `llm_proxy_upstream.py`: upstream checks and the forward call (D1510): `https://<dns-name>` needs
-  `LLM_PROXY_UPSTREAM_BEARER`, sent only as `Authorization: Bearer …` (never `?token=`, never logged); upstream
+- `llm_proxy_upstream.py`: upstream checks and the forward call (D1510, D1514): `https://<dns-name>` needs
+  `LLM_PROXY_BEARER_FILE` (the controller's per-instance bearer, re-read per request), sent only as
+  `Authorization: Bearer …` (never `?token=`, never logged); no host / no file → 503 "gpu offline"; upstream
   401/403 → 502; 95 s timeout; at most 3 generator calls in flight.
 - `llm_proxy_policy.py`: pure rules (allow-list, bearer key, option policy, reload detection).
 - `llm_proxy_json.py`: strict JSON reading (D1070): no duplicate or case/NFKC-colliding keys, no NaN, exact
@@ -15,7 +16,7 @@ The candidate's only route to the one Ollama server (T6.2a S4b; D206, D242, D252
 
 Environment (rows in `docs/ops/secrets.md`): `PRUEFSTAND_CANDIDATE_API_KEY` (required), `LLM_PROXY_POLICY` (JSON
 `{tag: {"role", "options", "option_bounds"}}` for the run's generator + embedding tags, written by the orchestrator
-from `infra/gpu/models.yaml`; a judge tag refuses to start), `LLM_PROXY_UPSTREAM`, `LLM_PROXY_UPSTREAM_BEARER` (https only).
+from `infra/gpu/models.yaml`; a judge tag refuses to start), `LLM_PROXY_UPSTREAM`, `LLM_PROXY_BEARER_FILE` (https only).
 
 Thinking is always off (CLAUDE.md §5, D95): `POST /api/chat` is forwarded with `think: false` whatever the
 candidate sends, absent included (D1076); `/api/embed` is unchanged.

@@ -3,8 +3,8 @@
 A trusted stdlib HTTP server in a normal container on ``gate-net`` + ``proxy-egress``. It listens on
 ``0.0.0.0:11500`` inside the container (reached as ``http://llm-proxy:11500``; no host port) and
 forwards only what :func:`llm_proxy_policy.decide` allows to ``LLM_PROXY_UPSTREAM`` (default
-``http://172.17.0.1:11434``; under ADR-0022 ``https://<tunnel host>`` with the bearer from
-``LLM_PROXY_UPSTREAM_BEARER``, see :mod:`llm_proxy_upstream`). ``GET /health`` returns the
+``http://172.17.0.1:11434``; under ADR-0022 ``https://<tunnel host>`` with the per-instance bearer
+read from ``LLM_PROXY_BEARER_FILE``, see :mod:`llm_proxy_upstream`). ``GET /health`` returns the
 cumulative counters ``{"model_reloads", "upstream_errors", "requests"}`` (interfaces 1.5, N6.4).
 
 Environment: ``PRUEFSTAND_CANDIDATE_API_KEY`` (required, never logged), ``LLM_PROXY_POLICY`` (JSON
@@ -19,6 +19,7 @@ import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 from typing import ClassVar
 
 from llm_proxy_policy import (
@@ -85,7 +86,7 @@ class ProxyConfig:
     key: str
     policy: Mapping[str, ModelPolicy]
     upstream: str = DEFAULT_UPSTREAM
-    bearer: str | None = field(default=None, repr=False)  # https upstream only (D1510)
+    bearer_file: str | None = None  # https upstream only; read per request (D1510, D1514)
     max_body: int = MAX_BODY_BYTES
     timeout_s: float = UPSTREAM_TIMEOUT_S
     client_timeout_s: float = CLIENT_TIMEOUT_S
@@ -113,9 +114,10 @@ def config_from_env(env: Mapping[str, str]) -> ProxyConfig:
         msg = "PRUEFSTAND_CANDIDATE_API_KEY is not set"
         raise ValueError(msg)
     policy = policy_from_json(env.get("LLM_PROXY_POLICY", ""))
-    bearer = env.get("LLM_PROXY_UPSTREAM_BEARER") or None
-    up = check_upstream(env.get("LLM_PROXY_UPSTREAM", DEFAULT_UPSTREAM), bearer)
-    return ProxyConfig(key=key, policy=policy, upstream=up.base, bearer=up.bearer)
+    bearer_file = env.get("LLM_PROXY_BEARER_FILE") or None
+    up = check_upstream(env.get("LLM_PROXY_UPSTREAM", DEFAULT_UPSTREAM), bearer_file)
+    file = str(up.bearer_file) if up.bearer_file else None
+    return ProxyConfig(key=key, policy=policy, upstream=up.base or "", bearer_file=file)
 
 
 class ProxyHandler(BaseHTTPRequestHandler):
@@ -201,7 +203,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
     def _forward(self, fwd: Forward) -> None:
         self.counters.add(request=True)
-        up = Upstream(self.cfg.upstream, self.cfg.bearer)
+        file = Path(self.cfg.bearer_file) if self.cfg.bearer_file else None
+        up = Upstream(self.cfg.upstream or None, file)
         status, payload = self.inflight.call(up, fwd, self.cfg.timeout_s)
         if status >= 500:
             self.counters.add(upstream_error=True)
@@ -253,8 +256,16 @@ def serve(cfg: ProxyConfig, address: tuple[str, int] = DEFAULT_LISTEN) -> Bounde
     )
 
 
+def refuse_root(uid: int) -> None:
+    """Exit when running as root (the compose ``user`` comes from the environment)."""
+    if uid == 0:
+        msg = "llm-proxy refuses to run as root"
+        raise SystemExit(msg)
+
+
 def main() -> None:
     """Container entry point: config from the environment, serve on ``0.0.0.0:11500``."""
+    refuse_root(os.getuid())
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     server = serve(config_from_env(os.environ))
     LOG.info("llm-proxy listening on %s:%d", *DEFAULT_LISTEN)

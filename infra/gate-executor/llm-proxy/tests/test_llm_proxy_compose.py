@@ -26,8 +26,8 @@ def test_networks_gate_net_internal_and_proxy_egress_external() -> None:
 
 def test_upstream_is_the_vast_tunnel_in_compose_and_the_old_tunnel_only_as_image_default() -> None:
     env = SERVICE["environment"]
-    assert env["LLM_PROXY_UPSTREAM"] == "https://${PRUEFSTAND_GPU_TUNNEL_HOST:?runner.env, D1507}"
-    assert env["LLM_PROXY_UPSTREAM_BEARER"] == "${PRUEFSTAND_GPU_BEARER_TOKEN:?per attempt from the controller instance secret, D1514}"
+    assert env["LLM_PROXY_UPSTREAM"] == "https://${PRUEFSTAND_GPU_TUNNEL_HOST:-}"
+    assert env["LLM_PROXY_BEARER_FILE"] == "/run/pruefstand-gpu/instance-secret.json"
     assert "LLM_PROXY_UPSTREAM=http://172.17.0.1:11434" in DOCKERFILE
 
 
@@ -37,7 +37,9 @@ def test_container_is_locked_down() -> None:
     assert SERVICE["security_opt"] == ["no-new-privileges:true"]
     assert not str(SERVICE["user"]).startswith("0")
     assert "privileged" not in SERVICE
-    assert "volumes" not in SERVICE
+    assert [v["target"] for v in SERVICE["volumes"]] == [
+        "/run/pruefstand-gpu"
+    ]  # the bearer dir only, read-only
     assert SERVICE["pids_limit"] == 128
     assert SERVICE["mem_limit"] == "256m"
 
