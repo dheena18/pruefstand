@@ -1,4 +1,4 @@
-r"""``results/`` → ``docs/report/numbers.tex`` (T9.3 S2, S5; D1405).
+r"""``results/`` → ``docs/report/numbers.tex`` (T9.3; D1405) and ``docs/blog/numbers.json`` (T9.4).
 
 Every number in the report is a macro from this file, so ``make report`` rebuilds it and
 ``--check`` fails when a committed ``numbers.tex`` is stale. Inputs and macro names:
@@ -7,16 +7,20 @@ Every number in the report is a macro from this file, so ``make report`` rebuild
 Usage::
 
     python scripts/report/gen_macros.py [--results results] [--out docs/report/numbers.tex]
-                                        [--placeholders] [--check]
+                                        [--format tex|md] [--placeholders] [--check]
 
 By default a missing input is an error that names the file (exit 1). ``--placeholders`` (until
 T7.4 has produced every input) defines the headline macros of a missing input as ``\\pending{}``
 (bold ``??`` in the PDF) and lists the file in a comment, so the report still compiles. ``--check``
 regenerates and compares with ``--out`` (exit 1 on any difference). Exit 2: a malformed input.
+``--format md`` writes the same values as ``{snake_name: value}`` JSON for the blog placeholders
+``{{rq3_detection_statistical}}`` (``null`` = pending; D1406).
 """
 
 import argparse
 import csv
+import json
+import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -35,6 +39,7 @@ except ModuleNotFoundError:  # run as a script: sys.path[0] is scripts/report
     )
 
 PENDING = "\\pending{}"
+DEFAULT_OUT = {"tex": Path("docs/report/numbers.tex"), "md": Path("docs/blog/numbers.json")}
 
 
 class MissingInputError(Exception):
@@ -144,10 +149,56 @@ def render_tex(macros: dict[str, str], missing: Sequence[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+DIGIT_WORDS = {w: str(i) for i, w in enumerate(
+    ("Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine")
+)}  # fmt: skip
+
+
+def snake(name: str) -> str:
+    """The blog placeholder name of a macro (T9.4): digit words become digits on the word before.
+
+    >>> snake("rqThreeDetectionPrStatistical")
+    'rq3_detection_pr_statistical'
+    >>> snake("rqTwoKappaGemmaThreeOneTwoBAnswerCorrectnessCorrectness")
+    'rq2_kappa_gemma312_b_answer_correctness_correctness'
+    """
+    out: list[str] = []
+    for word in re.findall(r"[a-z]+|[A-Z][a-z]*", name):
+        if word in DIGIT_WORDS and out:
+            out[-1] += DIGIT_WORDS[word]
+        else:
+            out.append(word.lower())
+    return "_".join(out)
+
+
+def render_json(macros: dict[str, str]) -> str:
+    """``docs/blog/numbers.json`` (T9.4): ``{snake name: value}``; a pending macro is ``null``.
+
+    >>> print(render_json({"rqThreeDetection": "0.95 [0.75, 0.99]", "rqTwoJudgePassed": PENDING}),
+    ...       end="")
+    {
+      "rq2_judge_passed": null,
+      "rq3_detection": "0.95 [0.75, 0.99]"
+    }
+
+    Raises:
+        MacroError: two macros map to the same placeholder name.
+    """
+    out: dict[str, str | None] = {}
+    for name, value in macros.items():
+        key = snake(name)
+        if key in out:
+            msg = f"placeholder {key} is ambiguous (\\{name})"
+            raise MacroError(msg)
+        out[key] = None if value == PENDING else value
+    return json.dumps(out, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--results", type=Path, default=Path("results"))
-    parser.add_argument("--out", type=Path, default=Path("docs/report/numbers.tex"))
+    parser.add_argument("--format", choices=("tex", "md"), default="tex")
+    parser.add_argument("--out", type=Path, default=None, help=f"default: {DEFAULT_OUT}")
     parser.add_argument("--placeholders", action="store_true")
     parser.add_argument("--check", action="store_true")
     return parser
@@ -164,7 +215,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (MacroError, KeyError, yaml.YAMLError) as exc:
         print(f"gen_macros: malformed input: {exc}", file=sys.stderr)
         return 2
-    text = render_tex(macros, missing)
+    try:
+        text = render_tex(macros, missing) if args.format == "tex" else render_json(macros)
+    except MacroError as exc:
+        print(f"gen_macros: {exc}", file=sys.stderr)
+        return 2
+    args.out = args.out or DEFAULT_OUT[args.format]
     if args.check:
         current = args.out.read_text(encoding="utf-8") if args.out.is_file() else ""
         if current != text:
