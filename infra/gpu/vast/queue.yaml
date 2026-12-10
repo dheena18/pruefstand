@@ -1,0 +1,38 @@
+# GPU blocks for the on-demand Vast instance (ADR-0022, D1511). One instance per block.
+# Owner rules: floor EUR 3.00 after the block's estimate; 10 min idle before destroy (correction 5);
+# block 3 starts only after the owner approves it with the measured rates of blocks 1-2.
+# No built pruefstand-de@v1 exists on Hugging Face, so block 1 carries the T4.7b parts (80 min).
+# Minutes are 3090 estimates from the A40 measurements until the bake-off measures them.
+budget:
+  floor_eur: 3.00
+  usd_per_eur: 1.20   # deliberately high (EUR->USD ~1.05-1.10): makes the USD floor larger, never smaller
+  pull_gb: 27          # generator Q4 17.5 + judge 8.1 + bge-m3 1.2, rounded up (models.yaml)
+  idle_min: 10
+blocks:
+  - id: 1
+    name: bring-up
+    approved: true
+    steps:
+      - {name: create, min: 10}
+      - {name: first-instance-proofs, min: 15, note: "auth on both routes, 11434 closed, 100 s measurement, watchdog, digests"}
+      - {name: bake-off, min: 35, note: "3 generator candidates of the same base, 30 questions each"}
+      - {name: bge-m3-shared-index, min: 15}
+      - {name: t4.7b-review-closed-book, min: 80, note: "no built v1 dataset on Hugging Face"}
+      - {name: idle, min: 10}
+  - id: 2
+    name: first-gate
+    approved: true
+    steps:
+      - {name: create, min: 10}
+      - {name: main-baseline, min: 44}
+      - {name: gated-pr-268, min: 44, note: "#268"}
+      - {name: uv-lock-pr, min: 44, note: "one combined uv.lock PR: #267 + #274 (owner correction 6)"}
+      - {name: idle, min: 10}
+  - id: 3
+    name: m4
+    approved: false   # owner approves after blocks 1-2, with the measured rates (correction 5)
+    steps:
+      - {name: create, min: 10}
+      - {name: t6.3-minimal, min: 240}
+      - {name: t6.5-demo-prs, min: 132}
+      - {name: idle, min: 10}
