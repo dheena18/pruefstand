@@ -84,7 +84,6 @@ SOURCES = (
             "rqThreeDetectionStatistical",
             "rqThreeDetectionDeterministic",
             "rqThreeDetectionPrStatistical",
-            "rqThreeNightlyDetectionStatistical",
             "rqThreeFalseBlockReal",
             "rqThreeFalseBlockReplayNoop",
             "rqThreeFalseBlockReplayChurn",
