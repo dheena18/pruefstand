@@ -1,0 +1,11 @@
+table,tier,stratum,variant,arm,rate,ci_low,ci_high
+detection,pr,statistical,pruefstand,real,0.909,0.623,0.984
+detection,pr,deterministic,pruefstand,real,1.0,0.566,1.0
+detection,pr,pooled,pruefstand,real,0.947,0.754,0.991
+detection,pr,statistical,naive,real,0.545,0.28,0.787
+detection,pr,statistical,pruefstand,replay_noop,0.9,0.6,0.98
+detection,nightly,statistical,pruefstand,real,0.917,0.646,0.985
+false_block,pr,noop,pruefstand,real,0.0,0.0,0.113
+false_block,pr,noop,pruefstand,replay_noop,0.033,0.006,0.167
+false_block,pr,noop,pruefstand,replay_churn,0.0,0.0,0.113
+false_warn,pr,noop,pruefstand,real,0.067,0.018,0.213
