@@ -1,6 +1,7 @@
 """The controller's only remote actions on the instance, over Vast's SSH (D1512).
 
-Exactly two commands exist: read ``/var/log/ollama.log`` and restart Ollama. The other logs on the
+Exactly three fixed commands exist: read ``/var/log/ollama.log``, restart Ollama, and read the
+per-GPU memory from ``nvidia-smi`` (for the bench's VRAM figures). The other logs on the
 instance print the access password, so they are never read: :class:`Remote` accepts nothing but a
 :class:`RemoteCommand`. The SSH host and port come from the Vast API at run time and live only in
 memory (the repr hides them); the host key goes to a per-instance known-hosts file.
@@ -22,6 +23,9 @@ class RemoteCommand(Enum):
 
     READ_OLLAMA_LOG = f"cat {OLLAMA_LOG}"
     RESTART_OLLAMA = "supervisorctl restart ollama"
+    GPU_MEMORY = (
+        "nvidia-smi --query-gpu=index,memory.used,memory.total --format=csv,noheader,nounits"
+    )
 
 
 @dataclass(frozen=True)
