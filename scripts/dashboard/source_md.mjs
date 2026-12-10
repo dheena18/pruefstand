@@ -8,6 +8,20 @@ import { caseFacts, statesOf } from "./states.mjs";
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 const list = (ids, max = 12) => (ids.length === 0 ? "none" : ids.slice(0, max).map((i) => `\`${i}\``).join(", ") + (ids.length > max ? `, … (${ids.length} in all)` : ""));
 
+const REAL_TIER2 = ["F-PASS", "F-FAIL", "D-T2-HARD-FAIL"];
+
+/** Which tier-2 rows are real T6.5 runs (adopt_tier2.py, D1526) and which are synthetic. */
+export function tier2Line(roles) {
+  const real = REAL_TIER2.filter((r) => roles[r] !== undefined);
+  const synthetic = "the **synthetic** runs of `derive_tier2.mjs` (clones of F-T1 / F-HARD-FAIL with `stack` a40 and fixed, hand-chosen paired-bootstrap numbers; not measurements; their report.html is the tier-1 report of the source run)";
+  if (real.length === 0) {
+    // unchanged wording while no real run is adopted, so the committed SOURCE.md stays current
+    return `- The tier-2 rows (S-PASS (tier 2) ... S-UNSUPPORTED) are ${synthetic}. Real tier-2 runs sit in \`pruefstand-dashboard-data\`, which the VM cannot read.`;
+  }
+  const list = real.map((r) => `${r} (\`${roles[r]}\`)`).join(", ");
+  return `- Real tier-2 runs (T6.5 demo PRs on the GPU executor, adopted with \`uv run python scripts/dashboard/adopt_tier2.py\` after its role and held-out canary checks, D1526): ${list}. The other tier-2 rows are ${synthetic}.`;
+}
+
 export function sourceMd({ raw, populated, ids }) {
   const { roles, sources = {} } = readJson(path.join(raw, "roles.json"));
   const real = Object.entries(roles).map(([role, id]) => {
@@ -47,7 +61,7 @@ export function sourceMd({ raw, populated, ids }) {
     "## States (ui-spec §14.1)",
     "",
     ...Object.entries(states).map(([s, runs]) => `- ${s}: ${list(runs, 6)}`),
-    "- The tier-2 rows (S-PASS (tier 2) ... S-UNSUPPORTED) are the **synthetic** runs of `derive_tier2.mjs` (clones of F-T1 / F-HARD-FAIL with `stack` a40 and fixed, hand-chosen paired-bootstrap numbers; not measurements; their report.html is the tier-1 report of the source run). Real tier-2 runs sit in `pruefstand-dashboard-data`, which the VM cannot read.",
+    tier2Line(roles),
     "",
     "## Real cases the matrix needs",
     "",
