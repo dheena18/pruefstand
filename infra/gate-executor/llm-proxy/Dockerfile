@@ -3,13 +3,10 @@
 # Stdlib only (no third-party packages); plain Dockerfile syntax (the VM's docker has no buildx). Built on the VM from the
 # private executor checkout at the synced tag, never from a PR (T6.2a S10).
 FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS base
-# Debian security fixes the pinned base digest does not carry yet (trivy HIGH: CVE-2025-6020 libpam, libzstd1, zlib1g;
-# D1321). Exact bookworm-security versions; drop this layer once a base digest ships them.
+# Debian security fixes newer than the pinned base digest (trivy HIGH gate, D1321): upgrade at build time.
+# Unpinned on purpose: bookworm-security serves only its latest version, so exact pins break at the next DSA.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade \
-        libpam-modules=1.5.2-6+deb12u3 libpam-modules-bin=1.5.2-6+deb12u3 \
-        libpam-runtime=1.5.2-6+deb12u3 libpam0g=1.5.2-6+deb12u3 \
-        libzstd1=1.5.4+dfsg2-5+deb12u1 zlib1g=1:1.2.13.dfsg-1+deb12u1 \
+    && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 FROM base AS builder
