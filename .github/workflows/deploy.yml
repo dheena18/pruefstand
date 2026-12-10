@@ -1,0 +1,123 @@
+name: deploy
+
+# Dashboard build for GitHub Pages (T8.5 S1, D243, N5.1, N5.2, UI13-06, UI13-20). Dashboard-only: it fetches the
+# public dashboard-data repo at ONE pinned commit, verifies it, builds the static export with basePath /pruefstand
+# and uploads it as the artefact `dashboard-site`. It deploys nothing and dispatches nothing: `docs.yml`, the single
+# Pages writer, picks the artefact up by `github.event.workflow_run.id` of this run. No secrets: the data repo is
+# public, Pages deploys with the OIDC token inside docs.yml.
+# Data-caused rollback: `gh workflow run deploy.yml -f data_sha=<last good data_sha>` (runbook §9).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      data_sha:
+        description: "Commit SHA of dheena18/pruefstand-dashboard-data to build (empty = its current main head)"
+        required: false
+        type: string
+        default: ""
+  schedule:
+    - cron: "47 6 * * *"  # daily data refresh
+
+permissions: {}
+
+concurrency:
+  group: deploy-dashboard
+  cancel-in-progress: false
+
+env:
+  DATA_REPO: https://github.com/dheena18/pruefstand-dashboard-data
+
+jobs:
+  fetch-data:
+    name: fetch-data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      data_sha: ${{ steps.pin.outputs.data_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.6"
+          enable-cache: true
+      - name: Install
+        run: uv sync --frozen --all-packages --all-extras
+      - name: Pin the data commit (input data_sha or the current main head, resolved once)
+        id: pin
+        env:
+          INPUT_SHA: ${{ inputs.data_sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_SHA:-}" ]; then
+            sha="$INPUT_SHA"
+          else
+            sha="$(git ls-remote "$DATA_REPO" refs/heads/main | cut -f1)"
+          fi
+          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "data_sha must be a full 40-hex commit SHA of the data repo, got '${sha}'" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
+          echo "data_sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Dashboard data pinned to \`$sha\`." >> "$GITHUB_STEP_SUMMARY"
+      - name: Fetch the data repo at the pinned commit (public, no token)
+        env:
+          DATA_SHA: ${{ steps.pin.outputs.data_sha }}
+        run: |
+          set -euo pipefail
+          git init -q data
+          git -C data fetch -q --depth 1 "$DATA_REPO" "$DATA_SHA"
+          git -C data -c advice.detachedHead=false checkout -q FETCH_HEAD
+          test "$(git -C data rev-parse HEAD)" = "$DATA_SHA"
+          rm -rf data/.git
+      - name: Verify the tree (manifest hashes, redaction, size cap 200/20)
+        run: |
+          uv run python scripts/deploy/verify_dashboard_export.py data \
+            --chunk-texts corpus/slice_v1/*.chunks.jsonl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dashboard-data
+          path: data
+          if-no-files-found: error
+          retention-days: 1
+
+  build-dashboard:
+    name: build-dashboard
+    needs: fetch-data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Install
+        run: corepack enable && (cd apps/dashboard && pnpm install --frozen-lockfile)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dashboard-data
+          path: data
+      - name: Build the verified tree as is (basePath /pruefstand, BUILD.json, du -sb out)
+        env:
+          DATA_SHA: ${{ needs.fetch-data.outputs.data_sha }}
+          DEPLOY_RUN_ID: ${{ github.run_id }}
+          GIT_SHA: ${{ github.sha }}
+          NEXT_PUBLIC_DEMO_API_URL: ${{ vars.DEMO_API_URL }}
+        run: |
+          set -euo pipefail
+          scripts/deploy/build_dashboard.sh data | tee -a "$GITHUB_STEP_SUMMARY"
+          cat apps/dashboard/out/BUILD.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dashboard-site
+          path: apps/dashboard/out
+          if-no-files-found: error
+          retention-days: 90
