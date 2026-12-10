@@ -107,7 +107,8 @@ class MainPromotion(Attempt):
     def _run_and_gate(self, url: str) -> str | None:
         config = run_config(self.main_config, self.work / "pruefstand.yaml", url)
         code, out = self.run(
-            pruefstand_run_argv(config, self.work / "runs", judged_subset=False), self.env
+            pruefstand_run_argv(config, self.work / "runs", judged_subset=self.judged_subset),
+            self.env,
         )
         lines = out.strip().splitlines()
         if code != 0 or not lines:
