@@ -28,8 +28,10 @@ def _load() -> ModuleType:
 abuse = _load()
 
 
-def _result(status: int, code: str | None = None, key: int = 0, latency: float = 0.1) -> object:
-    return abuse.Result(status=status, code=code, key=key, latency_s=latency)
+def _result(
+    status: int, code: str | None = None, key: int = 0, latency: float = 0.1, sent: float = 0.0
+) -> object:
+    return abuse.Result(status=status, code=code, key=key, latency_s=latency, sent_s=sent)
 
 
 def test_forwarded_for_uses_the_documentation_range_and_cycles_over_the_keys() -> None:
@@ -123,3 +125,26 @@ def test_report_prints_counts_latency_and_rss() -> None:
     failing = abuse.report(summary, rss_peak_kib=None, found=["503 server_error x1"])
     assert "rss_peak_mib: n/a" in failing
     assert failing.rstrip().endswith("verdict: FAIL")
+
+
+def test_requests_without_a_result_count_as_lost() -> None:
+    """A thread that died on an unexpected exception leaves no result (Opus review of #298)."""
+    found = abuse.problems([_result(200), _result(429, "busy")], rate_per_min=10, sent=5)
+    assert found == ["lost x3 (no result: the request thread died)"]
+    assert abuse.problems([_result(200)], rate_per_min=10, sent=1) == []
+
+
+def test_the_429_check_is_per_key_within_60_seconds() -> None:
+    burst = [_result(200, key=0, sent=i * 1.0) for i in range(11)]
+    other_key_429 = [_result(429, "rate_limited", key=1, sent=0.5)]
+    found = abuse.problems(burst + other_key_429, rate_per_min=10)
+    assert found == ["no 429 for key 0 although it sent more than 10 requests within 60 s"]
+    slow = [_result(200, key=0, sent=i * 7.0) for i in range(11)]  # 11 sends over 70 s
+    assert abuse.problems(slow, rate_per_min=10) == []
+
+
+def test_over_limit_window() -> None:
+    assert abuse.over_limit([0.0, 1.0, 2.0], 2) is True
+    assert abuse.over_limit([0.0, 30.0, 60.0], 2) is False
+    assert abuse.over_limit([0.0, 30.0, 59.9], 2) is True
+    assert abuse.over_limit([], 2) is False
