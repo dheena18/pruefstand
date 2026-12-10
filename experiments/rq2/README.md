@@ -90,6 +90,11 @@ therefore has one judge.
   that or 21:55 Berlin, and never starts in the night window or within 15 min of the last session's stop. During a
   session `vm_llm.sh` holds `gpu.lock` and every check slot, so a waiting `make check-vm` gets in between two
   sessions (D1326).
+- **Pause for GPU blocks** (a paid GPU block must never start while a session holds `gpu.lock`): touch
+  `~/pruefstand/rq2-vm.stop`, then wait for the session to end: it stops before its next call, so within one call
+  (about 100 s) plus the server stop. Check that no `vm_session_run.py` process is left before the block starts.
+  Remove the stop file afterwards and restart the sessions (or the relaunch loop, if one was paused). The 15-min gap
+  still applies after the pause.
 - Size: `--limit 100` takes a prefix of the seeded 300-item subsample per set: 100 per published set (5 sets) plus
   both sides of the 192 degradation pairs, 884 calls in total. Measured rate on the VM CPU (Ministral 3 14B,
   16 threads): about 100 s per call, about 25 h of server time, about 2-3 calendar days of daytime sessions.
