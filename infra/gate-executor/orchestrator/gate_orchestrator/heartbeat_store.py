@@ -7,11 +7,13 @@ so no writer drops the keys of another. ``ts`` is refreshed on every write.
 """
 
 import json
+import os
 import tempfile
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 
+from gate_orchestrator.gpu_state import heartbeat_fields
 from pruefstand.store.dashboard_repo import push_heartbeat
 
 DASHBOARD_REPO = "dheena18/pruefstand-dashboard-data"
@@ -39,20 +41,30 @@ def load(path: Path) -> dict[str, str]:
 
 
 def update(
-    path: Path, changes: Mapping[str, str], now: datetime, push: Pusher | None = None
+    path: Path,
+    changes: Mapping[str, str],
+    now: datetime,
+    push: Pusher | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
-    """Merge ``changes`` and a fresh ``ts`` into the stored payload, save it, push it.
+    """Merge ``changes``, a fresh GPU reading and ``ts`` into the stored payload, save, push.
+
+    The GPU fields (``gpu_state.heartbeat_fields``, D1521) are read on every write and win over
+    ``changes``, so ``gpu_online`` is never older than the payload (Opus review of #300).
 
     Args:
         path: :func:`payload_path`.
         changes: keys to set (string values).
         now: aware clock reading.
         push: ``(repo, payload) -> sha``; default :func:`push_heartbeat` (``DASHBOARD_DATA_PAT``).
+        env: where the GPU state file is found; default ``os.environ``.
 
     Returns:
         The payload that was pushed.
     """
-    payload = {**load(path), **changes, "ts": now.isoformat()}
+    gpu = heartbeat_fields(os.environ if env is None else env, now)
+    payload = {**load(path), **changes, **gpu, "ts": now.isoformat()}
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as tmp:
         json.dump(payload, tmp, indent=2, sort_keys=True)

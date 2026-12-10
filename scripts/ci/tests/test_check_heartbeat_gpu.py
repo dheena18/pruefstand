@@ -31,6 +31,7 @@ def _ops(actions: list[Action]) -> dict[str, str]:
 
 
 # D1521: the GPU is on demand; an offline GPU or a deliberately disabled nightly is no alert.
+OFFLINE = {"gpu_online": "false", "gpu_checked_at": _ago(minutes=30)}
 GPU_DOWN = {
     "tunnel_ok": "false",
     "ollama_gpu0_ok": "false",
@@ -42,8 +43,27 @@ GPU_DOWN = {
 
 
 def test_an_offline_gpu_suppresses_the_model_endpoint_fields() -> None:
-    hb = _hb(gpu_online="false", gpu_state="gpu offline (controller IDLE)", **GPU_DOWN)
+    hb = _hb(gpu_state="gpu offline (controller IDLE)", **OFFLINE, **GPU_DOWN)
     assert evaluate(hb, NOW, open_labels=set()) == []
+
+
+def test_an_offline_reading_older_than_the_failure_still_alerts() -> None:
+    # Opus #300 blocker 1: a night-time "false" must not silence a later daytime outage
+    hb = _hb(gpu_online="false", gpu_checked_at=_ago(hours=21), **GPU_DOWN)
+    (action,) = evaluate(hb, NOW, open_labels=set())
+    assert (action.label, action.op) == ("executor-down", "open")
+    assert "tunnel_ok false" in action.body
+    undated = _hb(gpu_online="false", **GPU_DOWN)  # no gpu_checked_at: no evidence
+    assert _ops(evaluate(undated, NOW, open_labels=set())) == {"executor-down": "open"}
+
+
+def test_a_stale_controller_state_is_executor_down() -> None:
+    # Opus #300 minor (b): a dead controller is not offline-by-design
+    hb = _hb(gpu_controller_stale="true", gpu_state="gpu offline (controller state 30 min old)")
+    (action,) = evaluate(hb, NOW, open_labels=set())
+    assert (action.label, action.op) == ("executor-down", "open")
+    assert "gpu controller state is stale" in action.body
+    assert evaluate(hb, NOW, open_labels={"executor-down"})[0].op == "comment"
 
 
 def test_an_online_gpu_still_alerts_on_the_model_endpoint_fields() -> None:
@@ -52,15 +72,15 @@ def test_an_online_gpu_still_alerts_on_the_model_endpoint_fields() -> None:
 
 
 def test_an_offline_gpu_keeps_the_data_root_and_stale_ts_alerts() -> None:
-    hb = _hb(gpu_online="false", data_root_ok="false", data_root_ok_false_since=_ago(hours=3))
+    hb = _hb(**OFFLINE, data_root_ok="false", data_root_ok_false_since=_ago(hours=3))
     (action,) = evaluate(hb, NOW, open_labels=set())
     assert "data_root_ok false" in action.body
-    stale = _hb(gpu_online="false", ts=_ago(hours=3))
+    stale = _hb(**OFFLINE, ts=_ago(hours=3))
     assert _ops(evaluate(stale, NOW, open_labels=set())) == {"executor-down": "open"}
 
 
 def test_an_offline_gpu_closes_executor_down_on_a_healthy_data_root() -> None:
-    hb = _hb(gpu_online="false", **GPU_DOWN)
+    hb = _hb(**OFFLINE, **GPU_DOWN)
     assert _ops(evaluate(hb, NOW, open_labels={"executor-down"})) == {"executor-down": "close"}
 
 

@@ -22,7 +22,6 @@ from gate_orchestrator.github_read import Json, status_of
 from gate_orchestrator.gpu_state import (
     NIGHTLY_DISABLED,
     NIGHTLY_GPU_OFFLINE,
-    heartbeat_fields,
     nightly_enabled,
     read_gpu_state,
     state_path,
@@ -181,8 +180,8 @@ def _finish(deps: NightDeps, head: str, status: str) -> int:
     path = heartbeat_store.payload_path(deps.env)
     fields = nightly_fields(heartbeat_store.load(path), status, now)
     result = {"ok": "success", "failed": "failure"}.get(status, "skipped")
-    gpu = heartbeat_fields(deps.env, now)
-    heartbeat_store.update(path, {**fields, **gpu, "last_nightly_result": result}, now)
+    changes = {**fields, "last_nightly_result": result}
+    heartbeat_store.update(path, changes, now, env=deps.env)
     finish_nightly(nightly_counter_path(deps.env), status)
     if head:
         deps.poster.post_status(head, *final_status(status))  # type: ignore[arg-type]  # one of the four states

@@ -195,3 +195,23 @@ def test_an_unreadable_controller_state_is_offline(tmp_path: Path, text: str) ->
     state.write_text(text, encoding="utf-8")
     res = _check(tmp_path, gpu=None)
     assert "gpu,OK,gpu offline (unreadable controller state)" in res.stdout.splitlines()
+
+
+@pytest.mark.parametrize("state", ["evil@host.example", "READY.x", "ready", ""])
+def test_an_unexpected_state_string_is_never_printed(tmp_path: Path, state: str) -> None:
+    res = _check(tmp_path, gpu=state)  # Opus #300 blocker 2: same rule as gpu_state.py
+    assert "gpu,OK,gpu offline (controller state unknown)" in res.stdout.splitlines()
+    assert "@" not in res.stdout
+
+
+@pytest.mark.parametrize("offset", ["+0000", "+00:00", "Z", "+01:00"])
+def test_the_offsets_python_accepts_are_read(tmp_path: Path, offset: str) -> None:
+    # Opus #300 minor (a): bash and Python read the same timestamps
+    state = tmp_path / "data" / "gpu" / "controller.json"
+    state.parent.mkdir(parents=True)
+    hours = 1 if offset == "+01:00" else 0
+    local = datetime.now(UTC) + timedelta(hours=hours)
+    stamp = local.replace(microsecond=0, tzinfo=None).isoformat() + offset
+    state.write_text(json.dumps({"state": "READY", "updated_at": stamp}), encoding="utf-8")
+    res = _check(tmp_path, gpu=None)
+    assert "gpu,OK,gpu online (READY)" in res.stdout.splitlines()

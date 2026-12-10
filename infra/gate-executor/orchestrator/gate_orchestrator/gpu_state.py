@@ -7,9 +7,14 @@ least every 5 min in every state. The executor treats the GPU as online only in 
 ``RUNNING`` with a state younger than 10 min. Anything else (another state, a stale, missing or
 unreadable file) is "gpu offline": nightlies skip, gated PRs stay pending, the `main` promotion
 waits. The executor only reads the file; it never starts an instance.
+
+The detail reaches the public heartbeat, so a state is quoted only when it matches ``STATE_RE``.
+A stale file is flagged separately (``stale``): the controller refreshes it in every state, so a
+stale file means a dead controller, which ``executor-health`` reports (Opus review of #300).
 """
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -17,6 +22,7 @@ from pathlib import Path
 
 ONLINE_STATES = frozenset({"READY", "RUNNING"})
 MAX_AGE = timedelta(minutes=10)
+STATE_RE = re.compile(r"[A-Z][A-Z_]{0,31}")
 DEFAULT_DATA_ROOT = "/mnt/pruefstand"
 NIGHTLY_GPU_OFFLINE = "skipped: gpu offline"
 NIGHTLY_DISABLED = "skipped: nightly disabled"
@@ -25,10 +31,11 @@ AWAITING_GPU = "gated: awaiting GPU (gpu offline); dispatch again when it is onl
 
 @dataclass(frozen=True)
 class GpuState:
-    """``online`` and a one-line detail (``gpu online (READY)``, ``gpu offline (...)``)."""
+    """``online``, a one-line detail (``gpu online (READY)``, ``gpu offline (...)``), ``stale``."""
 
     online: bool
     detail: str
+    stale: bool = False
 
 
 def state_path(env: Mapping[str, str]) -> Path:
@@ -74,22 +81,31 @@ def read_gpu_state(path: Path, now: datetime) -> GpuState:
     state, updated = parsed
     age = now - updated
     if age > MAX_AGE:
-        return _offline(f"controller state {int(age.total_seconds() // 60)} min old")
+        detail = f"gpu offline (controller state {int(age.total_seconds() // 60)} min old)"
+        return GpuState(online=False, detail=detail, stale=True)
+    if not STATE_RE.fullmatch(state):
+        return _offline("controller state unknown")
     if state not in ONLINE_STATES:
         return _offline(f"controller {state}")
     return GpuState(online=True, detail=f"gpu online ({state})")
 
 
 def nightly_enabled(env: Mapping[str, str]) -> bool:
-    """Nightlies run only with ``PRUEFSTAND_NIGHTLY=enabled`` (unfunded on on-demand GPUs)."""
-    return env.get("PRUEFSTAND_NIGHTLY") == "enabled"
+    """Nightlies run only with ``PRUEFSTAND_NIGHTLY=enabled`` (case and blanks ignored)."""
+    return env.get("PRUEFSTAND_NIGHTLY", "").strip().lower() == "enabled"
 
 
 def heartbeat_fields(env: Mapping[str, str], now: datetime) -> dict[str, str]:
-    """``gpu_online`` (``"true"``/``"false"``) and ``gpu_state`` (the detail) for the heartbeat.
+    """The GPU fields every heartbeat update carries (``heartbeat_store.update``).
 
-    ``executor-health`` reads ``gpu_online`` to silence the GPU health fields while the
-    on-demand instance is simply not up (D1521). The detail holds no host, IP or instance id.
+    ``gpu_online`` (``"true"``/``"false"``), ``gpu_state`` (the detail), ``gpu_checked_at`` (when
+    it was read: ``executor-health`` silences a GPU health field only when that reading is not
+    older than the field's failure) and ``gpu_controller_stale``. No host, IP or instance id.
     """
     got = read_gpu_state(state_path(env), now)
-    return {"gpu_online": "true" if got.online else "false", "gpu_state": got.detail}
+    return {
+        "gpu_online": "true" if got.online else "false",
+        "gpu_state": got.detail,
+        "gpu_checked_at": now.isoformat(),
+        "gpu_controller_stale": "true" if got.stale else "false",
+    }

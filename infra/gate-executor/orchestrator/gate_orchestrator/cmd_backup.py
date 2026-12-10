@@ -8,7 +8,6 @@ from pathlib import Path
 
 from gate_orchestrator import heartbeat_store
 from gate_orchestrator.backup_check import laptop_backup_age_days, summary
-from gate_orchestrator.gpu_state import heartbeat_fields
 
 
 def backup_check(args: argparse.Namespace) -> int:
@@ -25,6 +24,6 @@ def backup_check(args: argparse.Namespace) -> int:
             handle.write(text)
     sys.stdout.write(text)
     path = heartbeat_store.payload_path(os.environ)
-    changes = {"laptop_backup_age_days": f"{age:g}", **heartbeat_fields(os.environ, now)}
+    changes = {"laptop_backup_age_days": f"{age:g}"}
     heartbeat_store.update(path, changes, now)
     return 0

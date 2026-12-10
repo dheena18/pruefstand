@@ -46,19 +46,24 @@ proxy_egress() {
   [ "$(docker network inspect proxy-egress --format '{{(index .IPAM.Config 0).Subnet}}')" = 10.231.0.0/24 ]
 }
 gpu_state="${PRUEFSTAND_GPU_STATE:-$data_root/gpu/controller.json}"
-# Same rule as gate_orchestrator.gpu_state: online = READY or RUNNING and updated < 10 min ago.
+# Same rule as gate_orchestrator.gpu_state: online = READY or RUNNING and updated <= 10 min ago; a state is quoted
+# only when it matches ^[A-Z][A-Z_]{0,31}$ (the detail may be published); offsets Z, +HH:MM, +HHMM and +HH.
 gpu_detail() {
   [ -f "$gpu_state" ] || { echo "gpu offline (no controller state)"; return; }
   local state stamp ts now
-  state="$(jq -er '.state | strings' "$gpu_state" 2>/dev/null)" || state=""
-  stamp="$(jq -er '.updated_at | strings' "$gpu_state" 2>/dev/null)" || stamp=""
-  case "$stamp" in *Z | *[+-][0-9][0-9]:[0-9][0-9]) ;; *) stamp="" ;; esac
+  if ! state="$(jq -er '.state | strings' "$gpu_state" 2>/dev/null)" \
+    || ! stamp="$(jq -er '.updated_at | strings' "$gpu_state" 2>/dev/null)"; then
+    echo "gpu offline (unreadable controller state)"; return
+  fi
+  case "$stamp" in *Z | *[+-][0-9][0-9] | *[+-][0-9][0-9]:[0-9][0-9] | *[+-][0-9][0-9][0-9][0-9]) ;; *) stamp="" ;; esac
   ts="$(date -d "$stamp" +%s 2>/dev/null)" || ts=""
   now="$(date +%s)"
-  if [ -z "$state" ] || [ -z "$stamp" ] || [ -z "$ts" ] || [ "$ts" -gt $((now + 60)) ]; then
+  if [ -z "$stamp" ] || [ -z "$ts" ] || [ "$ts" -gt $((now + 60)) ]; then
     echo "gpu offline (unreadable controller state)"
-  elif [ $((now - ts)) -ge 600 ]; then
+  elif [ $((now - ts)) -gt 600 ]; then
     echo "gpu offline (controller state $(((now - ts) / 60)) min old)"
+  elif ! [[ "$state" =~ ^[A-Z][A-Z_]{0,31}$ ]]; then
+    echo "gpu offline (controller state unknown)"
   elif [ "$state" = READY ] || [ "$state" = RUNNING ]; then
     echo "gpu online ($state)"
   else

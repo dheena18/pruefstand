@@ -53,7 +53,8 @@ def test_every_other_controller_state_is_offline(tmp_path: Path, state: str) -> 
 
 def test_a_stale_state_is_offline(tmp_path: Path) -> None:
     got = read_gpu_state(_write(tmp_path, "READY", timedelta(minutes=11)), NOW)
-    assert got == GpuState(online=False, detail="gpu offline (controller state 11 min old)")
+    detail = "gpu offline (controller state 11 min old)"
+    assert got == GpuState(online=False, detail=detail, stale=True)
     fresh = read_gpu_state(_write(tmp_path, "READY", timedelta(minutes=9)), NOW)
     assert fresh.online
 
@@ -76,6 +77,8 @@ def test_nightlies_run_only_when_explicitly_enabled() -> None:
     assert not nightly_enabled({})
     assert not nightly_enabled({"PRUEFSTAND_NIGHTLY": "disabled"})
     assert nightly_enabled({"PRUEFSTAND_NIGHTLY": "enabled"})
+    # Opus #300 minor (c): a capitalised or padded value is no silent "off"
+    assert nightly_enabled({"PRUEFSTAND_NIGHTLY": " Enabled\n"})
 
 
 @pytest.mark.parametrize("status", [NIGHTLY_GPU_OFFLINE, NIGHTLY_DISABLED])
@@ -92,6 +95,27 @@ def test_texts() -> None:
 
 def test_heartbeat_fields(tmp_path: Path) -> None:
     env = {"PRUEFSTAND_GPU_STATE": str(_write(tmp_path, "RUNNING"))}
-    assert heartbeat_fields(env, NOW) == {"gpu_online": "true", "gpu_state": "gpu online (RUNNING)"}
+    assert heartbeat_fields(env, NOW) == {
+        "gpu_online": "true",
+        "gpu_state": "gpu online (RUNNING)",
+        "gpu_checked_at": NOW.isoformat(),
+        "gpu_controller_stale": "false",
+    }
     env = {"PRUEFSTAND_GPU_STATE": str(tmp_path / "none.json")}
     assert heartbeat_fields(env, NOW)["gpu_online"] == "false"
+    assert heartbeat_fields(env, NOW)["gpu_controller_stale"] == "false"  # no controller yet
+
+
+def test_a_stale_controller_file_is_flagged(tmp_path: Path) -> None:
+    # Opus #300 minor (b): the contract refreshes every 5 min in every state, so a stale file
+    # means a dead controller, not an instance that is down by design
+    env = {"PRUEFSTAND_GPU_STATE": str(_write(tmp_path, "IDLE", timedelta(minutes=30)))}
+    assert heartbeat_fields(env, NOW)["gpu_controller_stale"] == "true"
+    assert read_gpu_state(Path(env["PRUEFSTAND_GPU_STATE"]), NOW).stale
+
+
+@pytest.mark.parametrize("state", ["evil@host.example", "READY.x", "ready", "A" * 33, ""])
+def test_an_unexpected_state_string_is_never_published(tmp_path: Path, state: str) -> None:
+    # Opus #300 blocker 2: the detail reaches the public heartbeat
+    got = read_gpu_state(_write(tmp_path, state), NOW)
+    assert got == GpuState(online=False, detail="gpu offline (controller state unknown)")
