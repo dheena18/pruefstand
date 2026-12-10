@@ -142,7 +142,9 @@ pre-registered analysis and is reported as a deviation").**
     the budget plan) serves as `BASE` when its `eval_fingerprint` equals the entries' fingerprint; otherwise one
     `BASE` run is made.
   - The nightly table (M06 and the nightly rows of M14, M15, M20) and the `normaliser` row (M20): not run, because
-    nightlies are not funded.
+    nightlies are not funded. Report code and macros that expect a nightly detection number (e.g. the
+    `rqThreeNightlyDetectionStatistical` macro of #293's `gen_macros`) render "not run" instead of failing; that
+    fix is in #293 (Agent D).
   - M11 stays skipped (pending).
 - Kept, new runs (PR tier, `smoke` + `core` + `robust_pr`, PR judge): M02, M05, M10, M12, M13, M17. In the base
   budget only about 3 of them fit; the rest run only if budget remains after the first gate run. Whatever runs
@@ -158,10 +160,14 @@ pre-registered analysis and is reported as a deviation").**
     (T7.1b); until then it is not scored (A1: pending entries are refused).
   - Reused runs were gated against the store's `main` baseline. They are re-scored against `BASE` from their
     stored runs: decisions are recomputed and nothing is regenerated.
+  - None of these runs exists when A2 is written (T6.3 and T6.5 have not run; no GPU since the cluster was
+    lost), so no outcome was known. Every reused run is scored, or reported as a proxy row, whatever its
+    result; a reused run is never dropped or swapped for a new one after its outcome is seen.
 - Unchanged: the three gate variants and their rules (§3), A1's status scoring, the re-run rules for infra
   errors, `judge_fallback` and incomplete runs, the A/A replay arm with σ_d from T6.3 (now from the reduced T6.3
   set), likely_cause validation for the entries that run, and the reporting rule (§7).
-- Consequence: with 6-12 scored runs the Wilson CIs are very wide. With n = 6, 6 of 6 still has a lower bound of
-  about 0.61. RQ3 is reported as a small pilot of the gate variants, not as a detection-rate estimate, and the
+- Consequence: the Wilson CIs are very wide. The minimum scored detection set is the about 3 new runs of the
+  base budget plus M01, so n = 4, and 4 of 4 has a Wilson lower bound of about 0.51. With n = 6, 6 of 6 gives
+  about 0.61; with all 6 new runs plus M01, n = 7. RQ3 is reported as a small pilot of the gate variants, not as a detection-rate estimate, and the
   report says so next to every table.
 
