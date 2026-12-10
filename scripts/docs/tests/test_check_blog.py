@@ -55,7 +55,20 @@ def test_bare_pooled_number_without_the_stratum_in_the_paragraph_fails() -> None
     ]
 
 
-@pytest.mark.parametrize("word", ["compliant", "GDPR compliance", "guarantees", "Guarantee"])
+@pytest.mark.parametrize(
+    "word",
+    [
+        "compliant",
+        "GDPR compliance",
+        "guarantees",
+        "Guarantee",
+        "DSGVO-konform",
+        "konforme",
+        "Konformität",
+        "eine Garantie",
+        "garantiert",
+    ],
+)
 def test_banned_words_fail(word: str) -> None:
     assert any("banned word" in f for f in check_text("post.md", f"Prüfstand is {word}.", NUMBERS))
 
@@ -92,3 +105,25 @@ def test_links_are_checked_only_with_links(
 
 def test_missing_numbers_json_exits_2(tmp_path: Path) -> None:
     assert main([str(tmp_path)]) == 2
+
+
+def test_a_not_evaluated_n_a_is_unresolved() -> None:
+    numbers = {**NUMBERS, "rq2_judge_passed": "n/a"}
+    assert check_text("post.md", "Judge passed: {{rq2_judge_passed}}.", numbers) == [
+        "post.md: unresolved placeholder {{rq2_judge_passed}} (not evaluated)"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("The gate caught 18 of 19 regressions.", ["18", "19"]),
+        ("Agreement reached .62 and 95% coverage.", [".62", "95"]),
+        ("We wrote 1984 questions.", ["1984"]),
+        ("Since 2024 we test {{rq3_detection_statistical}} https://x.test/r2 #RAG2026 #A40.", []),
+        ("Released in 2026, open source.", []),
+    ],
+)
+def test_linkedin_hand_typed_numbers_fail(text: str, expected: list[str]) -> None:
+    found = check_linkedin(text, NUMBERS)
+    assert found == [f"linkedin.txt: hand-typed number {n!r} (use a placeholder)" for n in expected]
