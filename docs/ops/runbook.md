@@ -141,11 +141,12 @@ half). Re-run those steps only to rebuild the VM.
    sudo -u pruefstand bash -c 'set -a; . ~/runner.env; set +a; cd "$PRUEFSTAND_MAIN_DIR" &&
      LLM_PROXY_POLICY="$(uv run --no-sync python -c "import json,sys,yaml; m={e[\"tag\"]: e for e in
        yaml.safe_load(open(\"infra/gpu/models.yaml\"))[\"models\"]}; print(json.dumps({t: m[t] for t in
-       sys.argv[1:]}))" <generator tag> bge-m3)" \
+       sys.argv[1:]}))" GENERATOR_TAG bge-m3)" \
      infra/gate-executor/host/exec-stack.sh up -d'
    ```
 
-   The script itself reads no file. Set
+   Replace `GENERATOR_TAG` with the run's generator tag from `infra/gpu/models.yaml`. The script itself reads
+   no file. Set
    `QDRANT_API_KEY` (read-write) and `QDRANT_READ_ONLY_API_KEY` (the candidate's, D1098), each `openssl rand -hex 32`,
    and `PRUEFSTAND_HOME` in `runner.env`; fill the
    rerank weights volume once with egress, because `gate-net` has none, [pruefstand]:

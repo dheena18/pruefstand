@@ -11,8 +11,9 @@
 #   sudo -u pruefstand bash -c 'set -a; . ~/runner.env; set +a; cd "$PRUEFSTAND_MAIN_DIR" &&
 #     LLM_PROXY_POLICY="$(uv run --no-sync python -c "import json,sys,yaml; m={e[\"tag\"]: e for e in
 #       yaml.safe_load(open(\"infra/gpu/models.yaml\"))[\"models\"]}; print(json.dumps({t: m[t] for t in
-#       sys.argv[1:]}))" <generator tag> bge-m3)"
+#       sys.argv[1:]}))" GENERATOR_TAG bge-m3)" \
 #     infra/gate-executor/host/exec-stack.sh up -d'
+# Replace GENERATOR_TAG with the run's generator tag from infra/gpu/models.yaml.
 # runner.env provides QDRANT_API_KEY, QDRANT_READ_ONLY_API_KEY, PRUEFSTAND_HOME, PRUEFSTAND_CANDIDATE_API_KEY,
 # PRUEFSTAND_DATA_ROOT and PRUEFSTAND_GPU_TUNNEL_HOST; LLM_PROXY_POLICY is the run's generator + embedding
 # entries of infra/gpu/models.yaml (`{tag: catalogue entry}`, never a judge; D1061), which the
