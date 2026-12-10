@@ -31,7 +31,7 @@ def test_live_demo_section_only_with_a_production_url_in_the_runbook() -> None:
 def test_readme_has_one_quickstart_block_with_at_most_five_commands() -> None:
     cmds = commands(README)
     assert 1 <= len(cmds) <= 5
-    assert cmds[0] == "uv tool install pruefstand"
+    assert cmds[0] == "uv tool install --python 3.12 pruefstand"
     assert any("pruefstand init --example quickstart" in c for c in cmds)
     assert any("rag.bug.yaml" in c for c in cmds)
 
@@ -47,9 +47,11 @@ def test_extractor_rejects_zero_two_or_too_long_blocks() -> None:
 
 
 def test_script_records_every_exit_code_and_swaps_the_install(tmp_path: Path) -> None:
-    text = script(["uv tool install pruefstand", "true", "false"], install_from="dist/p.whl")
-    assert "uv tool install dist/p.whl" in text
-    assert "uv tool install pruefstand\n" not in text
+    text = script(
+        ["uv tool install --python 3.12 pruefstand", "true", "false"], install_from="dist/p.whl"
+    )
+    assert "uv tool install --python 3.12 dist/p.whl" in text
+    assert "uv tool install --python 3.12 pruefstand\n" not in text
     bash = shutil.which("bash")
     assert bash is not None
     stub = tmp_path / "bin"
