@@ -8,7 +8,7 @@ name: pruefstand-exec
 services:
   qdrant:
     # Same image and digest as the root docker-compose.yml (decisions "Pinned versions"); a test keeps them equal.
-    image: qdrant/qdrant:v1.20.0@sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2
+    image: qdrant/qdrant:v1.20.2@sha256:d277592721d2e3b73f9b797b53cf05e6a5bb2134f6d13fdbda4ca51782afbcac
     # gate-net: the candidate reads it by name; exec-host: a plain bridge, needed only so the loopback port
     # (the trusted orchestrator and `pruefstand run` on the VM) can be published: Docker publishes no port of a
     # container that is on internal networks only.

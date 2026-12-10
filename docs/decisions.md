@@ -184,7 +184,7 @@ below are exact.
 | Python | 3.12.16 (`>=3.12,<3.14`) | T0.1 | 2026-10-31 |
 | uv | 0.13.6 | T0.1 | 2026-10-31 |
 | Node / pnpm | 22.x LTS / `<version>` | T8.1 | |
-| Qdrant image | `qdrant/qdrant:v1.20.0@sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2` | T0.3 | 2026-10-31 |
+| Qdrant image | `qdrant/qdrant:v1.20.2@sha256:d277592721d2e3b73f9b797b53cf05e6a5bb2134f6d13fdbda4ca51782afbcac` | T0.3; bumped by D1324 | 2026-12-10 |
 | Python base image | `python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df` | T0.3 | 2026-10-31 |
 | uv image (Docker template) | `ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0` | T0.3 | 2026-10-31 |
 | llama.cpp server image (build b12019, `version: 0.8.0-dev (build 12019, commit 1052f7e1d)`, T1.13) | `ghcr.io/ggml-org/llama.cpp:server@sha256:d9e9e74ba3f7ef119b1939162b1631f99b75ec703c310d140cfa2fdac8907389` | T0.3, T1.13 | 2026-11-01 |
@@ -195,7 +195,7 @@ below are exact.
 | `rerank-cpu` image (VM) | `ghcr.io/dheena18/rerank-cpu@sha256:<digest>` | T3.1a | |
 | Tier-1 CPU generator (GGUF) | `Qwen/Qwen2.5-0.5B-Instruct-GGUF@9217f5db79a29953eb74d5343926648285ec7e67` Q4_K_M, sha256 `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`, family `qwen`, Apache-2.0 (D375) | T1.13 | 2026-11-01 |
 | Tier-1 CPU embeddings | `intfloat/multilingual-e5-small@614241f622f53c4eeff9890bdc4f31cfecc418b3` (MIT; `onnx/model.onnx` sha256 `ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665`) | T1.13 | 2026-11-01 |
-| TEI CPU image (tier 1 `embed`) | `ghcr.io/huggingface/text-embeddings-inference:cpu-1.8@sha256:8de25e75ce39617f17f2f6c77d60a4f75b65e779ed5005420eb1400072a15c1c` | T1.13 | 2026-11-01 |
+| TEI CPU image (tier 1 `embed`) | `ghcr.io/huggingface/text-embeddings-inference:cpu-1.10@sha256:f0a4bb206b9d4877746b5b9f638e138fe683eeb9787c14d541a12c993b562d86` | T1.13; bumped by D1324 | 2026-12-10 |
 | Tier-1 informational judge (GitHub Models, non-qwen family; no CPU fallback, D97) | `github/openai/gpt-4.1-mini` (provisional; hosted measurement pending, D939) | T5.4 (provisional T1.12) | 2026-11-10 |
 | Generator model | Ollama tag + manifest digest: observed `qwen3.8:27b-q8_0@sha256:8f5fb6b71ea00052cbe8545738c55ce61112c4e571cb60ca4dad00b131766039` (Ollama family `qwen35` → `qwen`, D326); final pin after T3.1b confirms the licence | T3.1b (observed 2026-10-31, setup log §3) | |
 | Dense embedding | `BAAI/bge-m3`: Ollama tag `bge-m3@sha256:7907646426070047a77226ac3e684fbbe8410524f7b4a74d02837e43f2146bab` (catalogue); tokenizer.json sha256 `21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08` (D493) | T3.4 | 2026-11-03 |
