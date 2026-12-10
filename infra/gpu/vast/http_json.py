@@ -31,9 +31,11 @@ def _parse(raw: bytes) -> object:
 
 
 def https_transport(
-    base: str, bearer: str, extra_headers: dict[str, str] | None = None
+    base: str, bearer: str | None, extra_headers: dict[str, str] | None = None
 ) -> Transport:
     """A transport for ``base`` (``https://`` only) that adds ``Authorization: Bearer <bearer>``.
+
+    ``bearer=None`` sends no credential (the "refused without a token" checks).
 
     Raises:
         ValueError: when ``base`` is not https.
@@ -43,7 +45,9 @@ def https_transport(
         raise ValueError(msg)
 
     def call(method: str, path: str, body: object) -> tuple[int, object]:
-        headers = {"Authorization": f"Bearer {bearer}", "Accept": "application/json"}
+        headers = {"Accept": "application/json"}
+        if bearer is not None:
+            headers["Authorization"] = f"Bearer {bearer}"
         headers |= extra_headers or {}
         data = None
         if body is not None:

@@ -1,6 +1,7 @@
 """The controller's Vast REST client (ADR-0022 item 5). A recording transport, no network."""
 
 import importlib
+import urllib.error
 import urllib.request
 from typing import Any
 
@@ -135,3 +136,33 @@ def test_the_transport_ignores_environment_proxies(monkeypatch: pytest.MonkeyPat
     assert all(
         getattr(h, "proxies", None) == {} for h in proxies
     )  # the empty ProxyHandler replaces the env default
+
+
+class _Captured:
+    def __init__(self) -> None:
+        self.headers: list[dict[str, str]] = []
+
+    def open(self, req: urllib.request.Request, timeout: float) -> Any:
+        self.headers.append({k.lower(): v for k, v in req.header_items()})
+        msg = "offline test"
+        raise urllib.error.URLError(msg)
+
+
+@pytest.mark.parametrize(("bearer", "auth"), [("k" * 40, "Bearer " + "k" * 40), (None, None)])
+def test_the_transport_sends_the_bearer_only_when_given(
+    monkeypatch: pytest.MonkeyPatch, bearer: str | None, auth: str | None
+) -> None:
+    cap = _Captured()
+    monkeypatch.setattr(http_json, "OPENER", cap)
+    call = http_json.https_transport("https://gpu.example.test", bearer)
+    assert call("GET", "/api/version", None) == (0, None)
+    (headers,) = cap.headers
+    assert headers.get("authorization") == auth
+
+
+def test_mapped_ports_are_the_container_port_keys() -> None:
+    inst = {"ports": {"8080/tcp": [{"HostPort": "40001"}], "21434/tcp": [{"HostPort": "40002"}]}}
+    api, _ = _api({("GET", "/instances/9/"): (200, {"instances": inst})})
+    assert api.mapped_ports(9) == frozenset({"8080/tcp", "21434/tcp"})
+    api, _ = _api({("GET", "/instances/9/"): (200, {"instances": {}})})
+    assert api.mapped_ports(9) == frozenset()

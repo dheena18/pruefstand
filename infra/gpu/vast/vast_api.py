@@ -1,9 +1,9 @@
 """The controller's Vast REST client (ADR-0022 item 5, D1511).
 
 Calls: ``GET /users/current/`` (credit), ``POST /bundles/`` (offer search), ``PUT /asks/<offer>/``
-(create from the private template), ``GET /instances/<id>/`` (status), ``DELETE /instances/<id>/``
-(destroy, never stop). The key (``VAST_API_KEY``, runner.env) is sent only as a bearer header by
-:func:`http_json.https_transport`. Errors name the call and the HTTP status, never a body.
+(create from the private template), ``GET /instances/<id>/`` (status, endpoints, mapped ports),
+``DELETE /instances/<id>/`` (destroy, never stop). The key (``VAST_API_KEY``, runner.env) is sent
+only as a bearer header by :func:`http_json.https_transport`. Errors name the call and the HTTP status, never a body.
 """
 
 import re
@@ -127,6 +127,12 @@ class VastApi:
         if not (isinstance(ip, str) and isinstance(host, str) and isinstance(port, int)):
             return None
         return Endpoints(public_ip=ip.strip(), ssh_host=host, ssh_port=port)
+
+    def mapped_ports(self, instance_id: int) -> frozenset[str]:
+        """The instance's mapped container ports (``"21434/tcp"`` …; host ports are dropped)."""
+        _, inst = self._instance(instance_id)
+        ports = inst.get("ports") if inst else None
+        return frozenset(str(k) for k in ports) if isinstance(ports, dict) else frozenset()
 
     def is_gone(self, instance_id: int) -> bool:
         """True when the API confirms the instance no longer exists (404 or empty)."""
