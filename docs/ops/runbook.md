@@ -147,15 +147,29 @@ half). Re-run those steps only to rebuild the VM.
 
 Each step is done **only after its PR has merged**. The lead then sends the exact command, together with the review
 verdict and the full head SHA it covers. Nothing here goes into the repo, the template or a log: the token and the
-hostname live only in the Vast account, Cloudflare and `runner.env`.
+hostname live only in the Vast account, Cloudflare and `runner.env`; the per-instance credential lives only in the
+data root while its instance exists (D1513).
 
 1. Vast API key for the controller, with the smallest permission file (`misc`, `user_read`, `instance_read`,
    `instance_write`).
-2. Vast **account** env vars `WEB_PASSWORD` (the bearer token) and `CF_TUNNEL_TOKEN`. Never put them in the template:
-   a private template is usable by anyone with its URL.
-3. Cloudflare: a public hostname on your tunnel with service `http://localhost:21434`, no Access.
-4. `runner.env`: the token and the tunnel hostname, entered through the hidden-prompt script (A3), never typed into
-   a shell history.
+2. Vast **account** env var `CF_TUNNEL_TOKEN` only, the token of the dedicated tunnel (step 3). Never put it in the
+   template: a private template is usable by anyone with its URL. Delete any account-level `WEB_PASSWORD`. The
+   controller generates a fresh one for every instance, passes it as instance env and keeps it only in
+   `$PRUEFSTAND_DATA_ROOT/gpu/instance-secret.json` until the destroy (D1513).
+3. Cloudflare:
+   - a **dedicated** tunnel used only for the Vast GPU instances, with a public hostname whose service is
+     `http://localhost:21434`, no Access;
+   - a **read-only** API token (Account › Cloudflare Tunnel › Read), for the controller's rogue-connector check
+     (one connector, `origin_ip` = the instance's public IP; D1513).
+4. `runner.env`: enter these through the hidden-prompt script (A3), never typed into a shell history. There is no
+   bearer token here:
+   - the tunnel hostname;
+   - the read-only Cloudflare API token;
+   - the Cloudflare account ID;
+   - the tunnel ID.
+
+   Rotate the tunnel token at once after a suspicious or blacklisted host and at the end of the project, together
+   with the canary tokens (D1513).
 5. Template `pruefstand-gpu` from the values in ADR-0022 item 1, with the loader's `LOADER_COMMIT` and
    `LOADER_SHA256` (A2).
 6. The controller service on the VM (A5). From then on, `$PRUEFSTAND_DATA_ROOT/gpu/controller.json` exists.

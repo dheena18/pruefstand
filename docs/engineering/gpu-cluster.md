@@ -24,12 +24,21 @@ root a plain directory on the VM disk.** What the owner already set up is record
 The decisions are in ADR-0022 and its decision files D1500–D1507. This guide links them into one workflow, without
 restating them.
 
+**Data on rented hosts (D1513).**
+- The instances may process **synthetic** private docs, canaries and held-out data, never real data.
+- They are reached only as provider `ollama`.
+- They are contained four ways:
+  - a dedicated Cloudflare tunnel used only for them;
+  - a `WEB_PASSWORD` the controller generates per instance;
+  - a rogue-connector check against the Cloudflare API;
+  - rotation of the tunnel and canary tokens.
+
 ### Where things run
 
 | Part | Where | Notes |
 | --- | --- | --- |
-| Ollama + Caddy + `cloudflared` | the instance (disposable; template `pruefstand-gpu`, on-start loader, ADR-0022 items 1–4) | one Ollama server for both cards; only Caddy's bearer-protected port is reachable; everything on the instance is lost on destroy |
-| Controller | VM, systemd service (`infra/gpu/vast/`, A5) | creates, readies, health-checks and destroys the instance; writes the state file `$PRUEFSTAND_DATA_ROOT/gpu/controller.json` (ADR-0022 item 6); alerts in the private issue "GPU controller" |
+| Ollama + Caddy + `cloudflared` | the instance (disposable; template `pruefstand-gpu`, on-start loader, ADR-0022 items 1–4) | one Ollama server for both cards; only Caddy's port, protected by the per-instance bearer (D1513), is reachable through the dedicated tunnel; everything on the instance is lost on destroy |
+| Controller | VM, systemd service (`infra/gpu/vast/`, A5) | creates (with a fresh per-instance `WEB_PASSWORD`), readies, health-checks (incl. the rogue-connector check) and destroys the instance; writes the state file `$PRUEFSTAND_DATA_ROOT/gpu/controller.json` (ADR-0022 item 6); alerts in the private issue "GPU controller" |
 | Trusted callers (judge, bench, index) | VM | unchanged `OLLAMA_GPU0_URL` / `OLLAMA_GPU1_URL` = `http://127.0.0.1:11434`, now the controller's loopback forwarder (adds the bearer); the SSH tunnel `pruefstand-tunnel` is retired |
 | `llm-proxy` (candidate path) | VM, `gate-net` + `proxy-egress` | HTTPS upstream through the tunnel hostname with the bearer added by the proxy (A4); the candidate never sees the token |
 | Executor (runner, orchestrator, lock, state, data root) | VM, unchanged | reads the state file: an offline GPU is a normal state (D1521) |
