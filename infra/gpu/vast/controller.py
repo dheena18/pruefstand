@@ -261,6 +261,22 @@ class Controller:
         self._go(State.IDLE, now)
         self._create(block, now)
 
+    def shutdown(self, now: float) -> None:
+        """Service stop: destroy a running instance (it is paid) and end IDLE."""
+        if self.inst is not None:
+            self.d.alert(f"controller stopping: destroying the instance of block {self.inst.block}")
+            self._teardown(now)
+            self.inst = None
+        self._go(State.IDLE, now)
+
+    def resume(self, now: float) -> None:
+        """At start: an instance recorded by an earlier run is destroyed (its state is unknown)."""
+        recorded = self.f.load_instance()
+        if recorded is not None:
+            self.inst = recorded
+            self.d.alert(f"found the instance of block {recorded.block} from an earlier run")
+            self.shutdown(now)
+
     def _breaker(self, reason: str, now: float) -> None:
         assert self.inst is not None  # noqa: S101
         self.d.alert(sanitize(f"STOP: {reason}"))

@@ -388,3 +388,21 @@ def test_a_digest_mismatch_after_a_recreate_is_a_breaker(world: World, model: st
     assert _st(ctl) is State.BREAKER
     assert len(world.created) == 2  # no third instance
     assert any("STOP" in a and "digest" in a for a in world.alerts)
+
+
+def test_a_service_stop_destroys_the_running_instance(world: World) -> None:
+    ctl = _ready(world)
+    ctl.shutdown(500)
+    assert world.torn == [1001]
+    assert _st(ctl) is State.IDLE
+    assert not world.files.secret.exists()
+    assert world.files.load_instance() is None
+
+
+def test_an_instance_from_an_earlier_run_is_destroyed_at_start(world: World) -> None:
+    _ready(world)
+    fresh = _ctl(world)  # a restarted service
+    fresh.resume(0)
+    assert world.torn == [1001]
+    assert world.files.load_instance() is None
+    assert _st(fresh) is State.IDLE
