@@ -146,3 +146,38 @@ def test_cli_without_any_complete_run_exits_1(tmp_path: Path) -> None:
     grid(tmp_path, "dense")
     assert main(["--runs", str(tmp_path), "--results", str(tmp_path / "r"),
                  "--inputs", str(tmp_path / "i")]) == 1  # fmt: skip
+
+
+def test_a_newer_complete_run_with_an_infra_error_is_skipped(tmp_path: Path) -> None:
+    grid(tmp_path, "dense")
+    old = grid_run("old", typo_hits=True, clusters=2)
+    new = grid_run("new", typo_hits=False, clusters=2)
+    later = new.manifest.model_copy(
+        update={"created_at": datetime(2026, 12, 1, tzinfo=UTC), "infra_error": "tunnel_lost: x"}
+    )
+    write_cell(tmp_path, HASHES[0], old)
+    write_cell(tmp_path, HASHES[0], new.model_copy(update={"manifest": later}))
+    frame, missing = collect(tmp_path)
+    assert missing == []
+    ev = frame.filter((pl.col("metric") == "evidence_recall") & (pl.col("case_id") == "c0001"))
+    assert ev["value"].to_list() == [1.0]
+
+
+def test_a_corrupt_run_json_next_to_a_complete_run_does_not_crash(tmp_path: Path) -> None:
+    grid(tmp_path, "dense")
+    write_cell(tmp_path, HASHES[0], grid_run("ok", typo_hits=True, clusters=2))
+    broken = tmp_path / HASHES[0] / "half"
+    broken.mkdir()
+    (broken / "run.json").write_text("{not json", encoding="utf-8")
+    frame, missing = collect(tmp_path)
+    assert missing == []
+    assert frame.height > 0
+
+
+def test_a_stored_evidence_recall_value_is_replaced_not_duplicated() -> None:
+    case = make_case(0, cluster=0).model_copy(update={"evidence_span": SPAN})
+    run = make_run("r", [case], {"evidence_recall": [0.0], "context_recall": [0.8]},
+                   records=[record(case, HIT)])  # fmt: skip
+    ev = [r for r in run_rows(run, "x") if r["metric"] == "evidence_recall"]
+    assert len(ev) == 1
+    assert ev[0]["value"] == 1.0

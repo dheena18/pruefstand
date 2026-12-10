@@ -18,7 +18,7 @@ from typing import Any
 
 import polars as pl
 from rq1.evidence_recall import METRIC, evidence_recall
-from rq1.grid_state import cell_status, load_cells
+from rq1.grid_state import is_complete, load_cells
 
 from pruefstand.core.models.run import RunResults
 from pruefstand.core.models.target import CaseRecord, RetrievedChunk
@@ -63,13 +63,17 @@ def run_rows(run: RunResults, config: str) -> list[dict[str, Any]]:
 
 
 def newest_complete(cell: Path) -> RunResults | None:
-    """The newest complete run of a cell (by ``created_at``), or None when it has none."""
-    if cell_status(cell) != "done":
-        return None
+    """The newest complete run of a cell (by ``created_at``), or None when it has none.
+
+    Only run directories whose ``run.json`` passes ``grid_state``'s completeness check are read,
+    so a half-written or corrupt older run never reaches ``read_run``.
+    """
     store = ArtifactStore(cell)
-    runs = [store.read_run(p.parent).results for p in sorted(cell.glob("*/run.json"))]
-    complete = [r for r in runs if r.manifest.complete and r.manifest.infra_error is None]
-    return max(complete, key=lambda r: r.manifest.created_at)
+    done = [p.parent for p in sorted(cell.glob("*/run.json")) if is_complete(p)]
+    runs = [store.read_run(path).results for path in done]
+    if not runs:  # no run, or only aborted / infra-error ones
+        return None
+    return max(runs, key=lambda r: r.manifest.created_at)
 
 
 def cell_names(out: Path) -> dict[str, str]:
