@@ -20,7 +20,12 @@ from gate_orchestrator.gate_job import run_gate_job
 from gate_orchestrator.gate_run import Runner, digest_from_status
 from gate_orchestrator.github_read import GitHubReadError, status_of
 from gate_orchestrator.jobs import load_gated_paths
-from gate_orchestrator.main_filter import MainDiffReader, skip_reason
+from gate_orchestrator.main_filter import (
+    MainDiffReader,
+    read_baseline_sha,
+    skip_reason,
+    write_baseline_sha,
+)
 from gate_orchestrator.models import Job
 from gate_orchestrator.nightly import promotable_nightly, prune_due
 from gate_orchestrator.promote import interpret_promote_exit, promotion_commands
@@ -80,7 +85,7 @@ def _main(deps: PollDeps, state: Path, work: Path) -> None:
     head = deps.reader.branch_head("main")
     if head is None or head == read_text(state / "promote_main_sha"):
         return
-    reason = _skip(deps.reader, read_text(state / "main_baseline_sha") or None, head)
+    reason = _skip(deps.reader, read_baseline_sha(state / "main_baseline_sha"), head)
     if reason is not None:  # D1520: no gated change since the promoted main
         deps.log.lines.append(f"main {head[:7]}: {reason}")
         (state / "promote_main_sha").write_text(head + "\n", encoding="utf-8")
@@ -105,7 +110,7 @@ def _main(deps: PollDeps, state: Path, work: Path) -> None:
     if result.startswith(FINAL_MAIN):  # busy, maintenance or an infra error: retry next poll
         (state / "promote_main_sha").write_text(head + "\n", encoding="utf-8")
     if result.startswith("promoted"):  # the baseline the filter compares against (D1520)
-        (state / "main_baseline_sha").write_text(head + "\n", encoding="utf-8")
+        write_baseline_sha(state / "main_baseline_sha", head)
 
 
 def _skip(reader: MainDiffReader, base: str | None, head: str) -> str | None:

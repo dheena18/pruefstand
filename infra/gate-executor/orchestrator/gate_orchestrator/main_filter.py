@@ -8,16 +8,34 @@ evaluation reads has changed. The rule fails closed: no baseline SHA yet, a diff
 give as a plain fast-forward, a truncated file list or a failed read all mean "run".
 """
 
+import os
+import re
+import tempfile
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any, Protocol
 
 from gate_orchestrator.github_read import COMPARE_FILES_LIMIT
 from gate_orchestrator.jobs import touches_gated
 
-# Inputs of the eval fingerprint that the gated-path list (a PR-level rule) does not name: the
-# trusted gate config and the whole gate package (pipeline, dataset loader, judge prompts).
-EVAL_PATHS = ("pruefstand.yaml", "packages/pruefstand/**")
-__all__ = ["COMPARE_FILES_LIMIT", "EVAL_PATHS", "MainDiffReader", "skip_reason"]
+# Paths outside the PR-level gated list that still change what a `main` run measures: the trusted
+# gate config and the whole gate package (pipeline, dataset loader, judge prompts), the workflow
+# that builds and signs the candidate image, and the corpus source pins.
+EVAL_PATHS = (
+    "pruefstand.yaml",
+    "packages/pruefstand/**",
+    ".github/workflows/build-images.yml",
+    "data/sources.yaml",
+)
+SHA = re.compile(r"[0-9a-f]{40}")
+__all__ = [
+    "COMPARE_FILES_LIMIT",
+    "EVAL_PATHS",
+    "MainDiffReader",
+    "read_baseline_sha",
+    "skip_reason",
+    "write_baseline_sha",
+]
 
 
 class MainDiffReader(Protocol):
@@ -51,3 +69,37 @@ def skip_reason(base: str | None, files: Sequence[str] | None, gated: Sequence[s
     if touches_gated(files, [*gated, *EVAL_PATHS]):
         return None
     return f"no gated change since {base[:7]}; main baseline kept"
+
+
+def read_baseline_sha(path: Path) -> str | None:
+    """The stored SHA of the last promoted `main`, or ``None`` (missing or not a 40-hex SHA).
+
+    The value goes into the compare URL, so anything else is treated as "no baseline" (= run).
+    """
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return text if SHA.fullmatch(text) else None
+
+
+def write_baseline_sha(path: Path, sha: str) -> None:
+    """Store ``sha`` atomically (temp file + fsync + rename, as ``state.increment_counter``).
+
+    Raises:
+        ValueError: ``sha`` is not a 40-hex commit SHA.
+    """
+    if not SHA.fullmatch(sha):
+        msg = f"not a commit SHA: {sha[:12]!r}"
+        raise ValueError(msg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".main_baseline_sha.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(f"{sha}\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        Path(tmp).replace(path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
