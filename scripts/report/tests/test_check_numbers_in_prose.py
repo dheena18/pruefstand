@@ -47,7 +47,7 @@ def test_cli_reports_file_and_line_and_skips_numbers_tex(
     section.write_text("Intro.\nIt blocks 3 regressions.\n", encoding="utf-8")
     assert main([str(tmp_path)]) == 1
     out = capsys.readouterr().out
-    assert f"{section}:2: \"3\"" in out
+    assert f'{section}:2: "3"' in out
     assert str(tmp_path / "numbers.tex") not in out
     section.write_text("It blocks \\rqThreeDetection{} regressions.\n", encoding="utf-8")
     assert main([str(tmp_path)]) == 0

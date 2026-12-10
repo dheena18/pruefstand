@@ -7,8 +7,8 @@ words digit by digit (``gemma3:12b`` → ``GemmaThreeOneTwoB``); the provider pr
 Inputs:
 
 * ``results/rq2/calibration.csv`` (T5.4/T7.4): stratum ``all`` →
-  ``\rqTwoKappa<Judge><Metric><LabelSet>`` (κ with its CI); every other stratum (``hard_negative``, ``memerag_not_supported``) →
-  ``\rqTwoSpecificity...`` and ``\rqTwoSpecificityLow...`` (Wilson lower bound). There is no
+  ``\rqTwoKappa<Judge><Metric><LabelSet>`` (κ with its CI); every other stratum
+  (``hard_negative``, ``memerag_not_supported``) → ``\rqTwoSpecificity...`` and ``\rqTwoSpecificityLow...`` (Wilson lower bound). There is no
   hard-negative κ macro (X1.1). A row with ``evaluated`` false gives ``n/a``.
 * ``results/rq2/calibration_status.yaml`` → ``\rqTwoJudgePassed`` = ``yes``/``no``.
 * ``results/rq3/summary.csv`` (T7.2/T7.4; **provisional schema**, D1405: columns ``table``
@@ -147,7 +147,7 @@ def _rq3_name(row: Row) -> list[str]:
 
 
 def rq3_summary(rows: Iterable[Row]) -> dict[str, str]:
-    """RQ3 macros: detection per tier and stratum (PR tier also per stratum alone), false block/warn.
+    """RQ3 macros: detection per tier and stratum (PR tier also short), false block/warn per arm.
 
     Only ``arm == real`` rows give detection macros.
 
