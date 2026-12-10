@@ -7,7 +7,6 @@ orchestrator's injected runner).
 
 import json
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -17,7 +16,6 @@ from noise.execute import (
     Runner,
     classify,
     gate_config,
-    in_night_window,
     main,
     run_argv,
     serve_argv,
@@ -167,14 +165,6 @@ def test_only_switch_runs_may_end_incomplete() -> None:
     assert classify(cut()["switch-errors"], INFRA) == "infra"
 
 
-@pytest.mark.parametrize(
-    ("hour_utc", "night"), [(20, False), (21, True), (4, True), (5, False), (12, False)]
-)
-def test_the_night_window_is_berlin_time(hour_utc: int, *, night: bool) -> None:
-    # 2026-12-10 is winter time: Berlin = UTC + 1
-    assert in_night_window(datetime(2026, 12, 10, hour_utc, tzinfo=UTC)) is night
-
-
 def test_the_cli_refuses_without_the_lock_and_dry_runs_offline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -189,7 +179,6 @@ def test_the_cli_writes_one_row_per_run_and_timings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PRUEFSTAND_LOCK_HELD", "1")
-    monkeypatch.setattr("noise.execute.in_night_window", lambda _now: False)
     shell = RecordingShell([COMPLETE] * 7)
     assert main(["--collection", "c", "--out", str(tmp_path)], shell=shell) == 0
     rows = json.loads((tmp_path / "cut.json").read_text(encoding="utf-8"))

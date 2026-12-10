@@ -1,6 +1,6 @@
 """Run the block-3 noise cut on the tier-2 stack (T6.3 S1 runner, D1524).
 
-Usage (owner shell on the VM, one locked command, outside the night window)::
+Usage (owner shell on the VM, one locked command; no night window on on-demand instances, D1524)::
 
     pruefstand-lock uv run python experiments/noise/execute.py --collection noise_main
     pruefstand-lock uv run python experiments/noise/execute.py --collection noise_main --dry-run
@@ -22,10 +22,8 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Literal, Protocol
-from zoneinfo import ZoneInfo
 
 import yaml
 
@@ -38,7 +36,6 @@ from noise.outputs import timing_row, write_rows
 from noise.shell import LocalShell
 
 OUT = Path("runs/noise/cut")
-BERLIN = ZoneInfo("Europe/Berlin")
 RUN_BUDGET_S = 72 * 60.0  # the PR-tier limit (D655): each run has the PR run's shape
 Status = Literal["ok", "done", "failed", "blocked"]
 
@@ -138,12 +135,6 @@ def classify(run: CutRun, manifest: Mapping[str, object]) -> Kind:
     return "failed"
 
 
-def in_night_window(now: datetime) -> bool:
-    """22:00-06:00 Europe/Berlin belongs to the executor (D223)."""
-    hour = now.astimezone(BERLIN).hour
-    return hour >= 22 or hour < 6
-
-
 @dataclass(frozen=True)
 class Runner:
     """Executes the cut through a :class:`Shell` (tests record the calls; real: subprocesses)."""
@@ -228,13 +219,11 @@ def summary(out: Path, outcomes: Sequence[Outcome]) -> None:
         write_rows(out / "timings.csv", timed)
 
 
-def _refusal(env: Mapping[str, str], now: datetime) -> str | None:
+def _refusal(env: Mapping[str, str]) -> str | None:
     if env.get("PRUEFSTAND_LOCK_HELD") != "1":
         return (
             "run it under the GPU lock: pruefstand-lock uv run python experiments/noise/execute.py"
         )
-    if in_night_window(now):
-        return "22:00-06:00 Europe/Berlin belongs to the executor (D223)"
     return None
 
 
@@ -253,7 +242,7 @@ def main(argv: Sequence[str] | None = None, shell: Shell | None = None) -> int:
             note = f" BLOCKED: {run.blocked}" if run.blocked else ""
             print(f"{run.label}: {run.arm}/{run.kind}{note}")
         return 0
-    refused = _refusal(os.environ, datetime.now(BERLIN))
+    refused = _refusal(os.environ)
     if refused is not None:
         print(f"error: {refused}", file=sys.stderr)
         return 2
