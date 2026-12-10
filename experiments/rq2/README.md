@@ -92,6 +92,7 @@ therefore has one judge.
   sessions (D1326).
 - Size: `--limit 100` takes a prefix of the seeded 300-item subsample per set: 100 per published set (5 sets) plus
   both sides of the 192 degradation pairs, 884 calls in total. Measured rate on the VM CPU (Ministral 3 14B,
-  16 threads): about 100 s per call, about 25 h of server time, about 2-3 calendar days of daytime sessions. The
-  full 300 per set (1858 calls, about 52 h) was cut because the CPU model only stands in for the retired hosted arm
-  and every session blocks other agents' checks. The confidence intervals are wider accordingly.
+  16 threads): about 100 s per call, about 25 h of server time, about 2-3 calendar days of daytime sessions.
+- **Deviation (D1326):** the pre-registered size is 300 per set (SPEC §7.5 and §RQ2, 1858 calls, about 52 h).
+  The VM arm uses 100 per set because the CPU model only stands in for the retired hosted arm and every session
+  blocks other agents' checks. Its confidence intervals are about 1.7 times wider, and the RQ2 table states this.
