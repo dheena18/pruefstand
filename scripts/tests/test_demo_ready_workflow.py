@@ -119,8 +119,9 @@ def test_provenance_check_is_the_first_step_and_pins_the_release_run() -> None:
         "elif .head_sha != $sha",
     ):
         assert rule in program, rule
-    assert 'merge-base --is-ancestor "$HEAD_SHA" FETCH_HEAD' in run
-    assert '"https://github.com/${GITHUB_REPOSITORY}" main "$HEAD_SHA"' in run
+    assert 'merge-base --is-ancestor "$HEAD_SHA" refs/remotes/origin/main' in run
+    assert "main:refs/remotes/origin/main" in run
+    assert "FETCH_HEAD" not in run
 
 
 def test_cloudflared_reads_its_token_from_a_file_not_the_environment() -> None:

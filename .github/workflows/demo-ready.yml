@@ -55,8 +55,9 @@ jobs:
           fi
           # The tagged commit must be on main: a tag pushed on a side branch is never marked.
           git init -q main-history
-          git -C main-history fetch -q --filter=blob:none "https://github.com/${GITHUB_REPOSITORY}" main "$HEAD_SHA"
-          if ! git -C main-history merge-base --is-ancestor "$HEAD_SHA" FETCH_HEAD; then
+          git -C main-history fetch -q --filter=blob:none "https://github.com/${GITHUB_REPOSITORY}" \
+            main:refs/remotes/origin/main "$HEAD_SHA"
+          if ! git -C main-history merge-base --is-ancestor "$HEAD_SHA" refs/remotes/origin/main; then
             echo "Provenance check failed: ${HEAD_SHA} is not on main." | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1
           fi
