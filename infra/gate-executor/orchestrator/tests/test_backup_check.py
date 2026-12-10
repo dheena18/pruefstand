@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from gate_orchestrator import heartbeat_store
+from gate_orchestrator import cmd_backup, heartbeat_store
 from gate_orchestrator.backup_check import (
     BUNDLE,
     RECEIPT,
@@ -88,15 +88,33 @@ def test_update_merges_into_the_last_payload(tmp_path: Path) -> None:
 def test_cli_backup_check_writes_summary_and_heartbeat(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    pushed = _cli_backup_check(tmp_path, monkeypatch, NOW)
+    assert "laptop backup ok" in (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert pushed[0]["laptop_backup_age_days"] == "3"
+
+
+def test_cli_backup_check_reads_the_injected_clock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # regression (main red since 2026-11-25): the CLI used the real clock, so the receipt fixture
+    # dated NOW - 3 days went stale 8 days after NOW; the test pins the clock seam instead
+    pushed = _cli_backup_check(tmp_path, monkeypatch, NOW + timedelta(days=30))
+    assert "WARNING" in (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert pushed[0]["laptop_backup_age_days"] == "33"
+    assert pushed[0]["ts"] == (NOW + timedelta(days=30)).isoformat()
+
+
+def _cli_backup_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, now: datetime
+) -> list[Mapping[str, str]]:
     backups = _backups(tmp_path)
     pushed: list[Mapping[str, str]] = []
     monkeypatch.setattr(heartbeat_store, "push_heartbeat", _recorder(pushed))
+    monkeypatch.setattr(cmd_backup, "utc_now", lambda: now)
     monkeypatch.setenv("PRUEFSTAND_DATA_ROOT", str(backups.parent))
     monkeypatch.setenv("PRUEFSTAND_HOME", str(tmp_path / "home"))
-    summary_file = tmp_path / "summary.md"
-    assert main(["backup-check", "--summary", str(summary_file)]) == 0
-    assert "laptop backup ok" in summary_file.read_text(encoding="utf-8")
-    assert pushed[0]["laptop_backup_age_days"] != str(STALE_DAYS)
+    assert main(["backup-check", "--summary", str(tmp_path / "summary.md")]) == 0
+    return pushed
 
 
 def test_cli_backup_check_needs_the_data_root(monkeypatch: pytest.MonkeyPatch) -> None:
