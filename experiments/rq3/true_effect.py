@@ -14,9 +14,7 @@ cluster from the 3 seeds are resampled together (the cluster stays the resamplin
 positive when the mutant is worse, in the metric's own direction.
 """
 
-import csv
-from collections.abc import Iterable, Mapping, Sequence
-from pathlib import Path
+from collections.abc import Iterable, Sequence
 
 import numpy as np
 from mutations.schema import MutationSpec
@@ -29,8 +27,6 @@ from pruefstand.core.models.run import RunResults
 from pruefstand.gate.stats import paired_cluster_bootstrap
 
 N_SEEDS = 3  # pre-registered (P3.3)
-COLUMNS = ["prereg_sha", "id", "metric", "delta_true", "ci_low", "ci_high", "should_detect",
-           "n_cases", "n_clusters", "base_run_ids"]  # fmt: skip
 
 
 class _Frozen(BaseModel):
@@ -188,6 +184,16 @@ def pooled_drops(
     return np.asarray(diffs, dtype=np.float64), np.asarray(clusters, dtype=np.str_)
 
 
+def _validated_drops(
+    pairs: Sequence[ReferencePair], metric: str, *, higher_is_better: bool, n_seeds: int
+) -> tuple[str, NDArray[np.float64], NDArray[np.str_]]:
+    """Every matched-BASE and seed check, then the mutation id and :func:`pooled_drops`."""
+    mutation = pairs[0].mutation if pairs else "?"
+    check_matched_bases(pairs)
+    _check_seeds(mutation, pairs, n_seeds)
+    return mutation, *pooled_drops(pairs, metric, higher_is_better=higher_is_better)
+
+
 def true_effect(
     pairs: Sequence[ReferencePair],
     metric: str,
@@ -213,14 +219,11 @@ def true_effect(
         The ``TrueEffect`` row; ``should_detect`` iff ``delta_true >= max_drop``.
 
     Raises:
-        ConfigError: wrong seed count, mixed mutations, a BASE run that is shared or not matched
-            (seed, eval fingerprint, splits, stratum, block), mixed shapes, or no common ok case.
+        ConfigError: a check of :func:`_validated_drops` fails (seeds, matched BASE, shape).
 
     Examples:
-        40 clusters x 2 cases, 3 seeds; the mutant loses 0.08 everywhere (delta 0.05):
-
         >>> from testsupport.builders import make_case, make_run
-        >>> cases = [make_case(i, cluster=i // 2) for i in range(80)]
+        >>> cases = [make_case(i, cluster=i // 2) for i in range(80)]  # 40 clusters, 3 seeds
         >>> def run(run_id, seed, value):
         ...     r = make_run(run_id, cases, {"context_recall": [value] * 80})
         ...     manifest = r.manifest.model_copy(update={"seed": seed})
@@ -232,10 +235,9 @@ def true_effect(
         >>> round(r.delta_true, 4), round(r.ci_low, 4), r.should_detect, r.n_cases, r.n_clusters
         (0.08, 0.08, True, 240, 40)
     """
-    mutation = pairs[0].mutation if pairs else "?"
-    check_matched_bases(pairs)
-    _check_seeds(mutation, pairs, n_seeds)
-    diffs, clusters = pooled_drops(pairs, metric, higher_is_better=higher_is_better)
+    mutation, diffs, clusters = _validated_drops(
+        pairs, metric, higher_is_better=higher_is_better, n_seeds=n_seeds
+    )
     result = paired_cluster_bootstrap(
         diffs, clusters, n_resamples=n_resamples, confidence=0.95, rng=rng
     )
@@ -251,47 +253,3 @@ def true_effect(
         n_clusters=result.n_clusters,
         base_run_ids=tuple(p.base.manifest.run_id for p in pairs),
     )
-
-
-def write_true_effect(path: Path, sha: str, rows: Sequence[TrueEffect]) -> None:
-    """Write ``rows`` (sorted by id) to ``path``, with the pre-registration SHA in every row."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(COLUMNS)
-        for r in sorted(rows, key=lambda r: r.id):
-            writer.writerow([sha, r.id, r.metric, repr(r.delta_true), repr(r.ci_low),
-                             repr(r.ci_high), str(r.should_detect).lower(), r.n_cases,
-                             r.n_clusters, ";".join(r.base_run_ids)])  # fmt: skip
-
-
-def read_should_detect(path: Path, *, prereg: str | None = None) -> Mapping[str, bool]:
-    """``true_effect.csv`` -> statistical mutation id -> should-detect (input of ``score``).
-
-    Args:
-        path: the CSV written by :func:`write_true_effect`.
-        prereg: when given, every row must carry this pre-registration SHA.
-
-    Raises:
-        ConfigError: a missing column, a duplicate id, a bad flag, more than one SHA, or a SHA
-            other than ``prereg``.
-    """
-    with path.open(encoding="utf-8", newline="") as handle:
-        rows = list(csv.DictReader(handle))
-    if not rows or any(c not in rows[0] for c in COLUMNS):
-        msg = f"{path}: not a true_effect.csv (columns {', '.join(COLUMNS)})"
-        raise ConfigError(msg)
-    shas = {row["prereg_sha"] for row in rows}
-    if len(shas) != 1:
-        msg = f"{path}: rows of more than one pre-registration: {sorted(shas)}"
-        raise ConfigError(msg)
-    out: dict[str, bool] = {}
-    for row in rows:
-        if prereg is not None and row["prereg_sha"] != prereg:
-            msg = f"{path}: {row['id']} follows pre-registration {row['prereg_sha']}, not {prereg}"
-            raise ConfigError(msg)
-        if row["id"] in out or row["should_detect"] not in {"true", "false"}:
-            msg = f"{path}: duplicate id or bad should_detect in row {row['id']}"
-            raise ConfigError(msg)
-        out[row["id"]] = row["should_detect"] == "true"
-    return out

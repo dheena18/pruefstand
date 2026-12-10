@@ -12,11 +12,10 @@ from rq3.true_effect import (
     TrueEffect,
     check_matched_bases,
     pooled_drops,
-    read_should_detect,
     reference_metric,
     true_effect,
-    write_true_effect,
 )
+from rq3.true_effect_csv import read_should_detect, write_true_effect
 from testsupport.builders import make_case, make_run
 
 from pruefstand.core.enums import GateStatus
