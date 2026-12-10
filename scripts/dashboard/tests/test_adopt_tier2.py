@@ -1,7 +1,7 @@
 """``scripts/dashboard/adopt_tier2.py`` on the real runs of ``apps/dashboard/fixtures/raw`` (D1526).
 
 No tier-2 run exists yet (GPU block 3), so the role checks run on the real tier-1 runs with
-``stack="live"``; the default ``a40`` refuses them. Each test copies runs into ``tmp_path``;
+``stacks={"live"}``; the default tier-2 stacks refuse them. Each test copies runs into ``tmp_path``;
 nothing in the repository is written.
 """
 
@@ -10,7 +10,15 @@ import shutil
 from pathlib import Path
 
 import pytest
-from dashboard.adopt_tier2 import ROLES_FILE, AdoptError, adopt, heldout_values, leaked, main
+from dashboard.adopt_tier2 import (
+    ROLES_FILE,
+    TIER2_STACKS,
+    AdoptError,
+    adopt,
+    heldout_values,
+    leaked,
+    main,
+)
 
 REPO = Path(__file__).resolve().parents[3]
 RAW = REPO / "apps" / "dashboard" / "fixtures" / "raw"
@@ -30,7 +38,7 @@ def raw(tmp_path: Path) -> Path:
 
 
 def test_a_fitting_run_is_copied_and_recorded(raw: Path) -> None:
-    run_id = adopt(raw, "D-T2-HARD-FAIL", HARD_RUN, stack="live")
+    run_id = adopt(raw, "D-T2-HARD-FAIL", HARD_RUN, stacks={"live"})
     assert run_id == HARD_RUN.name
     assert sorted(p.name for p in (raw / run_id).iterdir()) == sorted(
         p.name for p in HARD_RUN.iterdir()
@@ -42,11 +50,16 @@ def test_a_fitting_run_is_copied_and_recorded(raw: Path) -> None:
 
 
 def test_pass_role_takes_the_passing_run(raw: Path) -> None:
-    assert adopt(raw, "F-PASS", PASS_RUN, stack="live") == PASS_RUN.name
+    assert adopt(raw, "F-PASS", PASS_RUN, stacks={"live"}) == PASS_RUN.name
+
+
+def test_the_tier2_stacks_are_the_run_manifest_values_except_tier1() -> None:
+    assert {"a40"} == TIER2_STACKS  # ADR-0022 kept the value for the Vast 3090 instances
+    assert not TIER2_STACKS & {"live"}
 
 
 def test_tier1_runs_are_refused_for_tier2_roles(raw: Path) -> None:
-    with pytest.raises(AdoptError, match=r"stack 'live', expected 'a40'"):
+    with pytest.raises(AdoptError, match=r"stack 'live', expected one of \['a40'\]"):
         adopt(raw, "F-PASS", PASS_RUN)
 
 
@@ -64,7 +77,7 @@ def test_a_run_that_does_not_fit_its_role_is_refused(
     raw: Path, role: str, run: Path, message: str
 ) -> None:
     with pytest.raises(AdoptError, match=message):
-        adopt(raw, role, run, stack="live")
+        adopt(raw, role, run, stacks={"live"})
     assert not (raw / run.name).exists()
 
 
@@ -74,7 +87,7 @@ def test_a_run_holding_a_registry_canary_is_refused_without_naming_it(raw: Path)
     hits = leaked(HARD_RUN, secrets)
     assert any(h.startswith("responses.jsonl: ") for h in hits)
     with pytest.raises(AdoptError, match=r"held-out canary in responses\.jsonl") as err:
-        adopt(raw, "D-T2-HARD-FAIL", HARD_RUN, stack="live", heldout=secrets)
+        adopt(raw, "D-T2-HARD-FAIL", HARD_RUN, stacks={"live"}, heldout=secrets)
     assert "CANARY-" not in str(err.value)
 
 

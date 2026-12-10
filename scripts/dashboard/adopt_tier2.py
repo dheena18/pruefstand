@@ -7,23 +7,33 @@ Usage::
         F-PASS=<whitespace run dir> F-FAIL=<reranker run dir> D-T2-HARD-FAIL=<tenant run dir>
 
 The T6.5 demo runs (``docs/mvp/README.md``) replace the synthetic tier-2 clones of
-``derive_tier2.mjs`` role by role: each run is checked against its role, then copied into
-``apps/dashboard/fixtures/raw/<run_id>/`` and recorded in ``raw/roles.json`` (``roles`` and
-``sources``). ``refresh_snapshot.sh`` exports and derives the rest; a role without a real run
-stays synthetic. A run that contains any held-out canary value or document id is refused: the
-fixtures are public. Exit 1 on a refused run, 2 on bad arguments.
+``derive_tier2.mjs`` role by role: each run is checked against its role (with a tier-2 ``stack``,
+``TIER2_STACKS``), then copied into ``apps/dashboard/fixtures/raw/<run_id>/`` and recorded in
+``raw/roles.json`` (``roles`` and ``sources``). ``refresh_snapshot.sh`` exports and derives the
+rest; a role without a real run stays synthetic. A run that contains any held-out canary value or
+document id is refused: the fixtures are public. Exit 1 on a refused run, 2 on bad arguments.
 """
 
 import argparse
 import json
 import shutil
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import get_args
+
+from pruefstand.core.models.run import RunManifest
 
 REPO = Path(__file__).resolve().parents[2]
 RAW = REPO / "apps" / "dashboard" / "fixtures" / "raw"
 ROLES_FILE = "roles.json"
+TIER1_STACK = "live"
+# Every stack value RunManifest allows except tier 1. Today that is {"a40"}: ADR-0022 moved
+# tier 2 to the Vast 2 x 3090 instances without a new value, and PRUEFSTAND_STACK=a40 still
+# marks a tier-2 run. A new tier-2 value added to RunManifest.stack is accepted without an edit.
+TIER2_STACKS: frozenset[str] = frozenset(
+    str(v) for v in get_args(RunManifest.model_fields["stack"].annotation)
+) - {TIER1_STACK}
 # role -> (gate status, has hard fails, T6.5 demo)
 ROLES: Mapping[str, tuple[str, bool, str]] = {
     "F-PASS": ("pass", False, "whitespace"),
@@ -69,13 +79,15 @@ def leaked(run_dir: Path, values: Iterable[str]) -> list[str]:
     return found
 
 
-def problems(role: str, run_dir: Path, *, stack: str, heldout: Iterable[str]) -> list[str]:
+def problems(
+    role: str, run_dir: Path, *, stacks: Collection[str], heldout: Iterable[str]
+) -> list[str]:
     """Why ``run_dir`` cannot be ``role`` (empty: it can)."""
     status, hard, _ = ROLES[role]
     run, gate = _json(run_dir / "run.json"), _json(run_dir / "gate.json")
     found = []
-    if run.get("stack") != stack:
-        found.append(f"stack {run.get('stack')!r}, expected {stack!r}")
+    if run.get("stack") not in stacks:
+        found.append(f"stack {run.get('stack')!r}, expected one of {sorted(stacks)}")
     if run.get("complete") is not True:
         found.append(f"incomplete run (stop_reason {run.get('stop_reason')!r})")
     if run.get("infra_error"):
@@ -92,7 +104,12 @@ def problems(role: str, run_dir: Path, *, stack: str, heldout: Iterable[str]) ->
 
 
 def adopt(
-    raw: Path, role: str, run_dir: Path, *, stack: str = "a40", heldout: Iterable[str] = ()
+    raw: Path,
+    role: str,
+    run_dir: Path,
+    *,
+    stacks: Collection[str] = TIER2_STACKS,
+    heldout: Iterable[str] = (),
 ) -> str:
     """Check ``run_dir`` for ``role``, copy it into ``raw`` and record it; return its run id.
 
@@ -102,7 +119,7 @@ def adopt(
     if role not in ROLES:
         msg = f"unknown role {role!r}; known: {sorted(ROLES)}"
         raise AdoptError(msg)
-    found = problems(role, run_dir, stack=stack, heldout=heldout)
+    found = problems(role, run_dir, stacks=stacks, heldout=heldout)
     if found:
         msg = f"{role} <- {run_dir.name}: " + "; ".join(found)
         raise AdoptError(msg)
