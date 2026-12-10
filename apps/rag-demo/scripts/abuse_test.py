@@ -215,7 +215,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def total_requests(args: argparse.Namespace) -> int:
     """How many requests the schedule fires (at least one)."""
-    return max(1, round(args.rps * args.seconds))
+    return max(1, round(float(args.rps) * float(args.seconds)))
 
 
 def send(args: argparse.Namespace, index: int) -> Result:
