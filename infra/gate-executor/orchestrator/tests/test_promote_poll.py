@@ -111,6 +111,9 @@ class _Reader:
     def statuses(self, sha: str) -> list[dict[str, Any]]:
         return [IMAGE]
 
+    def compare_files(self, base: str, head: str) -> list[str] | None:
+        return None  # no main_baseline_sha in these tests: the D1520 filter never asks
+
 
 def _deps(
     tmp: Path, codes: dict[str, list[int]], *, head: str | None = None, job_result: str = ""

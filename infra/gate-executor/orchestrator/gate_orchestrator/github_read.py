@@ -17,6 +17,7 @@ API = "https://api.github.com"
 PUBLIC_REPO = "dheena18/pruefstand"
 TIMEOUT_S = 30.0
 FILES_LIMIT = 3000  # GitHub lists at most 3000 changed files per PR
+COMPARE_FILES_LIMIT = 300  # the compare API lists at most 300 files
 Json = dict[str, Any]
 
 
@@ -101,6 +102,28 @@ class PublicRepo:
         if listed >= FILES_LIMIT:
             msg = f"PR {number} lists {FILES_LIMIT} files or more; the list may be truncated"
             raise GitHubReadError(msg)
+        return paths
+
+    def compare_files(self, base: str, head: str) -> list[str] | None:
+        """Changed paths ``base...head`` (renames give both paths), for the promote filter (D1520).
+
+        ``None`` (the caller runs) unless ``head`` is ``ahead`` of or ``identical`` to ``base``,
+        or when the list reaches the compare API's 300-file limit and may be truncated.
+
+        Raises:
+            GitHubReadError: the call failed.
+        """
+        data = self._get(f"/compare/{base}...{head}")
+        if not isinstance(data, dict) or data.get("status") not in ("ahead", "identical"):
+            return None
+        items = [i for i in data.get("files") or [] if isinstance(i, dict)]
+        if len(items) >= COMPARE_FILES_LIMIT:
+            return None
+        paths: list[str] = []
+        for item in items:
+            paths.append(str(item.get("filename", "")))
+            if item.get("previous_filename"):
+                paths.append(str(item["previous_filename"]))
         return paths
 
     def statuses(self, sha: str) -> list[Json]:
