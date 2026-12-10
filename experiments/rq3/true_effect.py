@@ -110,6 +110,35 @@ def check_matched_bases(pairs: Iterable[ReferencePair]) -> None:
         raise ConfigError(msg)
 
 
+def _shape(run: RunResults) -> tuple[object, ...]:
+    """The reference shape of a run: fingerprint, splits, stratum, block."""
+    m = run.manifest
+    return (m.eval_fingerprint, tuple(m.splits), m.stratum, m.block)
+
+
+def check_matched_pair(pair: ReferencePair) -> None:
+    """Refuse a pair whose BASE re-run is not matched to the mutant run (P3.3).
+
+    Both runs must carry the pair's seed and the same eval fingerprint, splits, stratum and block.
+
+    Raises:
+        ConfigError: a seed or a shape field differs.
+    """
+    seeds = (pair.seed, pair.base.manifest.seed, pair.mutant.manifest.seed)
+    if len(set(seeds)) != 1:
+        msg = (
+            f"{pair.mutation}: seed {pair.seed} but BASE run seed {seeds[1]} and mutant run "
+            f"seed {seeds[2]}; the BASE re-run must be matched (P3.3)"
+        )
+        raise ConfigError(msg)
+    if _shape(pair.base) != _shape(pair.mutant):
+        msg = (
+            f"{pair.mutation}/seed {pair.seed}: BASE and mutant differ in eval fingerprint, "
+            f"splits, stratum or block: {_shape(pair.base)} vs {_shape(pair.mutant)}"
+        )
+        raise ConfigError(msg)
+
+
 def _check_seeds(mutation: str, pairs: Sequence[ReferencePair], n_seeds: int) -> None:
     if any(p.mutation != mutation for p in pairs):
         msg = f"{mutation}: reference pairs of another mutation mixed in"
@@ -117,6 +146,12 @@ def _check_seeds(mutation: str, pairs: Sequence[ReferencePair], n_seeds: int) ->
     seeds = [p.seed for p in pairs]
     if len(set(seeds)) != len(seeds) or len(seeds) != n_seeds:
         msg = f"{mutation}: {len(seeds)} reference seeds {sorted(seeds)}, need {n_seeds} distinct"
+        raise ConfigError(msg)
+    for pair in pairs:
+        check_matched_pair(pair)
+    shapes = {_shape(p.base)[1:] for p in pairs}
+    if len(shapes) != 1:
+        msg = f"{mutation}: reference pairs of different shapes (splits, stratum, block): {shapes}"
         raise ConfigError(msg)
 
 
@@ -128,8 +163,12 @@ def pooled_drops(
     Only cases ``ok`` in both arms of every seed are kept (D1320), so each seed has the same cases.
 
     Raises:
-        ConfigError: no case is ``ok`` in every run, or a case changes its cluster across runs.
+        ConfigError: no pairs, no case is ``ok`` in every run, or a case changes its cluster
+            across runs.
     """
+    if not pairs:
+        msg = "no reference pairs"
+        raise ConfigError(msg)
     tables = [(_ok_values(p.base, metric), _ok_values(p.mutant, metric)) for p in pairs]
     common = set.intersection(*(set(b) & set(m) for b, m in tables))
     if not common:
@@ -174,7 +213,8 @@ def true_effect(
         The ``TrueEffect`` row; ``should_detect`` iff ``delta_true >= max_drop``.
 
     Raises:
-        ConfigError: wrong seed count, mixed mutations, a shared BASE run, or no common ok case.
+        ConfigError: wrong seed count, mixed mutations, a BASE run that is shared or not matched
+            (seed, eval fingerprint, splits, stratum, block), mixed shapes, or no common ok case.
 
     Examples:
         40 clusters x 2 cases, 3 seeds; the mutant loses 0.08 everywhere (delta 0.05):
@@ -191,8 +231,8 @@ def true_effect(
         (0.08, 0.08, True, 240, 40)
     """
     mutation = pairs[0].mutation if pairs else "?"
-    _check_seeds(mutation, pairs, n_seeds)
     check_matched_bases(pairs)
+    _check_seeds(mutation, pairs, n_seeds)
     diffs, clusters = pooled_drops(pairs, metric, higher_is_better=higher_is_better)
     result = paired_cluster_bootstrap(
         diffs, clusters, n_resamples=n_resamples, confidence=0.95, rng=rng
@@ -231,12 +271,17 @@ def read_should_detect(path: Path, *, prereg: str | None = None) -> Mapping[str,
         prereg: when given, every row must carry this pre-registration SHA.
 
     Raises:
-        ConfigError: a missing column, a duplicate id, a bad flag or a different SHA.
+        ConfigError: a missing column, a duplicate id, a bad flag, more than one SHA, or a SHA
+            other than ``prereg``.
     """
     with path.open(encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
     if not rows or any(c not in rows[0] for c in COLUMNS):
         msg = f"{path}: not a true_effect.csv (columns {', '.join(COLUMNS)})"
+        raise ConfigError(msg)
+    shas = {row["prereg_sha"] for row in rows}
+    if len(shas) != 1:
+        msg = f"{path}: rows of more than one pre-registration: {sorted(shas)}"
         raise ConfigError(msg)
     out: dict[str, bool] = {}
     for row in rows:

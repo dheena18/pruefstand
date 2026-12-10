@@ -28,8 +28,13 @@ CASES = [make_case(i, cluster=i // 2) for i in range(80)]  # 40 clusters x 2
 METRIC = "context_recall"
 
 
-def run(run_id: str, values: Sequence[float | None]) -> RunResults:
-    return make_run(run_id, CASES, {METRIC: values})
+def run(run_id: str, values: Sequence[float | None], seed: int = 0) -> RunResults:
+    r = make_run(run_id, CASES, {METRIC: values})
+    return r.model_copy(update={"manifest": r.manifest.model_copy(update={"seed": seed})})
+
+
+def manifest(r: RunResults, **update: object) -> RunResults:
+    return r.model_copy(update={"manifest": r.manifest.model_copy(update=update)})
 
 
 def pairs(mutation: str, drop: float, *, seeds: tuple[int, ...] = (1, 2, 3)) -> list[ReferencePair]:
@@ -37,8 +42,8 @@ def pairs(mutation: str, drop: float, *, seeds: tuple[int, ...] = (1, 2, 3)) -> 
         ReferencePair(
             mutation=mutation,
             seed=s,
-            base=run(f"{mutation}-base-{s}", [0.8] * 80),
-            mutant=run(f"{mutation}-mut-{s}", [0.8 - drop] * 80),
+            base=run(f"{mutation}-base-{s}", [0.8] * 80, s),
+            mutant=run(f"{mutation}-mut-{s}", [0.8 - drop] * 80, s),
         )
         for s in seeds
     ]
@@ -60,7 +65,7 @@ def test_delta_true_is_the_mean_over_seeds_with_a_bootstrap_ci() -> None:
     ps = pairs("M01", 0.0)
     drops = (0.03, 0.06, 0.09)
     ps = [
-        p.model_copy(update={"mutant": run(p.mutant.manifest.run_id, [0.8 - x] * 80)})
+        p.model_copy(update={"mutant": run(p.mutant.manifest.run_id, [0.8 - x] * 80, p.seed)})
         for p, x in zip(ps, drops, strict=True)
     ]
     r = effect(ps)
@@ -74,7 +79,7 @@ def test_delta_true_is_the_mean_over_seeds_with_a_bootstrap_ci() -> None:
 def test_a_cluster_level_drop_gives_a_ci_that_spans_the_spread() -> None:
     ps = pairs("M01", 0.0)
     worse = [0.8 - (0.2 if (i // 2) % 4 == 0 else 0.0) for i in range(80)]  # 1/4 clusters lose 0.2
-    ps = [p.model_copy(update={"mutant": run(p.mutant.manifest.run_id, worse)}) for p in ps]
+    ps = [p.model_copy(update={"mutant": run(p.mutant.manifest.run_id, worse, p.seed)}) for p in ps]
     r = effect(ps)
     assert r.delta_true == pytest.approx(0.05)
     assert r.ci_low < 0.05 < r.ci_high
@@ -114,7 +119,7 @@ def test_only_cases_ok_in_every_run_enter_so_seeds_weigh_equally() -> None:
     ps = pairs("M01", 0.1)
     holes: list[float | None] = [0.7] * 80
     holes[0] = None  # case 0 errors in seed 2 only
-    ps[1] = ps[1].model_copy(update={"mutant": run("M01-mut-2", holes)})
+    ps[1] = ps[1].model_copy(update={"mutant": run("M01-mut-2", holes, 2)})
     diffs, clusters = pooled_drops(ps, METRIC, higher_is_better=True)
     assert diffs.size == 3 * 79
     assert clusters.size == diffs.size
@@ -122,7 +127,7 @@ def test_only_cases_ok_in_every_run_enter_so_seeds_weigh_equally() -> None:
 
 def test_no_common_ok_case_is_refused() -> None:
     ps = pairs("M01", 0.1)
-    ps[0] = ps[0].model_copy(update={"base": run("M01-base-1", [None] * 80)})
+    ps[0] = ps[0].model_copy(update={"base": run("M01-base-1", [None] * 80, 1)})
     with pytest.raises(ConfigError, match="no case"):
         effect(ps)
 
@@ -171,4 +176,87 @@ def test_a_file_without_the_columns_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "x.csv"
     path.write_text("id,should_detect\nM01,true\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="columns"):
+        read_should_detect(path)
+
+
+def test_a_base_run_with_another_seed_is_not_matched() -> None:
+    ps = pairs("M01", 0.08)
+    ps[1] = ps[1].model_copy(update={"base": manifest(ps[1].base, seed=7)})
+    with pytest.raises(ConfigError, match="seed"):
+        effect(ps)
+
+
+def test_a_pair_seed_that_differs_from_both_runs_is_refused() -> None:
+    ps = pairs("M01", 0.08)
+    ps[2] = ps[2].model_copy(update={"seed": 9})
+    with pytest.raises(ConfigError, match="matched"):
+        effect(ps)
+
+
+@pytest.mark.parametrize(
+    "update", [{"eval_fingerprint": "ef-other"}, {"stratum": "refusal"}, {"block": 1}]
+)
+def test_base_and_mutant_of_a_pair_share_fingerprint_and_shape(update: dict[str, object]) -> None:
+    ps = pairs("M01", 0.08)
+    ps[0] = ps[0].model_copy(update={"mutant": manifest(ps[0].mutant, **update)})
+    with pytest.raises(ConfigError, match="differ"):
+        effect(ps)
+
+
+def test_all_pairs_of_a_mutation_share_one_shape() -> None:
+    ps = pairs("M01", 0.08)
+    ps[2] = ps[2].model_copy(
+        update={
+            "base": manifest(ps[2].base, stratum="refusal"),
+            "mutant": manifest(ps[2].mutant, stratum="refusal"),
+        }
+    )
+    with pytest.raises(ConfigError, match="shapes"):
+        effect(ps)
+
+
+def test_a_run_used_as_base_and_as_mutant_is_refused() -> None:
+    a = pairs("M01", 0.08)
+    b = pairs("M02", 0.08)
+    b[0] = b[0].model_copy(update={"base": run("M01-mut-1", [0.8] * 80, 1)})
+    with pytest.raises(ConfigError, match="both as BASE and as mutant"):
+        check_matched_bases([*a, *b])
+
+
+def test_a_case_that_changes_its_cluster_between_runs_is_refused() -> None:
+    ps = pairs("M01", 0.08)
+    moved = [make_case(i, cluster=(i // 2 + 1) if i == 0 else i // 2) for i in range(80)]
+    mutant = make_run("M01-mut-2", moved, {METRIC: [0.72] * 80})
+    ps[1] = ps[1].model_copy(update={"mutant": manifest(mutant, seed=2)})
+    with pytest.raises(ConfigError, match="cluster differs"):
+        pooled_drops(ps, METRIC, higher_is_better=True)
+
+
+def test_should_detect_includes_the_delta_boundary() -> None:
+    ps = [
+        ReferencePair(
+            mutation="M01",
+            seed=s,
+            base=run(f"base-{s}", [0.75] * 80, s),
+            mutant=run(f"mut-{s}", [0.5] * 80, s),
+        )
+        for s in (1, 2, 3)
+    ]
+    r = effect(ps, delta=0.25)
+    assert r.delta_true == 0.25
+    assert r.should_detect
+
+
+def test_no_pairs_is_refused() -> None:
+    with pytest.raises(ConfigError, match="no reference pairs"):
+        pooled_drops([], METRIC, higher_is_better=True)
+
+
+def test_a_csv_of_two_preregistrations_is_refused_without_an_expected_sha(tmp_path: Path) -> None:
+    path = tmp_path / "true_effect.csv"
+    write_true_effect(path, "a" * 40, [effect(pairs("M01", 0.08)), effect(pairs("M02", 0.01))])
+    lines = path.read_text(encoding="utf-8").splitlines()
+    lines[-1] = lines[-1].replace("a" * 40, "b" * 40)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="more than one pre-registration"):
         read_should_detect(path)
