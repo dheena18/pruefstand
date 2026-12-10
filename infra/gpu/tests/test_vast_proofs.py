@@ -64,11 +64,19 @@ def test_a_dropped_or_changed_template_value_is_named(drop: bytes, problem: str)
 
 
 def test_ports_must_be_exactly_the_template_ones() -> None:
-    assert check_ports(frozenset({"8080/tcp", "21434/tcp", "22/tcp"})) == []
+    assert check_ports(frozenset({"8080/tcp", "21434/tcp"})) == []
+    assert check_ports(frozenset({"8080/tcp", "21434/tcp", "22/tcp"})) == []  # Vast direct SSH
     assert check_ports(frozenset({"8080/tcp"})) == ["port 21434/tcp is not mapped"]
     assert check_ports(frozenset({"8080/tcp", "21434/tcp", "11434/tcp"})) == [
         "port 11434/tcp must not be mapped"
     ]
+
+
+@pytest.mark.parametrize("extra", ["1111/tcp", "7860/tcp", "8384/tcp", "6006/tcp", "21434/udp"])
+def test_any_port_outside_the_allow_list_fails(extra: str) -> None:
+    # an allow-list, not a deny-list: a port the template never asked for is a FAIL
+    ports = frozenset({"8080/tcp", "21434/tcp", extra})
+    assert check_ports(ports) == [f"port {extra} must not be mapped"]
 
 
 Replies = dict[tuple[str, str | None], int]

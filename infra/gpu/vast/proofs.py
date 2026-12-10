@@ -29,7 +29,10 @@ TEMPLATE_ENV: dict[str, re.Pattern[str]] = {
     "LOADER_SHA256": re.compile("[0-9a-f]{64}"),
 }
 REQUIRED_PORTS = ("8080/tcp", "21434/tcp")
-FORBIDDEN_PORTS = ("1111/tcp", "7860/tcp", "11434/tcp")
+# Allow-list: exactly the template's ports, plus 22/tcp, which Vast's SSH/Jupyter launch modes map
+# for direct SSH (sshd, account keys only). The controller itself uses Vast's SSH proxy endpoint
+# (``ssh_host``/``ssh_port``), so 22/tcp is tolerated, never required; anything else is a FAIL.
+TOLERATED_PORTS = ("22/tcp",)
 Probe = Callable[[str, str | None], int]  # (path, Authorization header or None) -> HTTP status
 
 
@@ -50,9 +53,10 @@ def check_template_env(out: bytes) -> list[str]:
 
 
 def check_ports(ports: frozenset[str]) -> list[str]:
-    """Problems with the mapped container ports (Vast ``ports`` keys); [] = as planned."""
+    """Problems with the mapped container ports (Vast ``ports`` keys); [] = the allow-list holds."""
     missing = [f"port {p} is not mapped" for p in REQUIRED_PORTS if p not in ports]
-    return missing + [f"port {p} must not be mapped" for p in FORBIDDEN_PORTS if p in ports]
+    allowed = {*REQUIRED_PORTS, *TOLERATED_PORTS}
+    return missing + [f"port {p} must not be mapped" for p in sorted(ports - allowed)]
 
 
 def check_auth_forms(probe: Probe, bearer: str) -> list[str]:
