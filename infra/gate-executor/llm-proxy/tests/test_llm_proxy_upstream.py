@@ -1,12 +1,12 @@
-"""llm-proxy https upstream with the bearer (ADR-0022, D1503, D1507, D1510).
+"""llm-proxy https upstream with the per-instance bearer (ADR-0022, D1503, D1510, D1514).
 
 The proxy reaches the Vast instance as ``https://$PRUEFSTAND_GPU_TUNNEL_HOST`` and adds
-``Authorization: Bearer <per-instance bearer>`` itself, read per request from the controller's
-read-only mounted ``instance-secret.json`` (D1514), only in that header and never in a URL; the
-candidate's own key never goes upstream. No file or no host -> 503 "gpu offline", never a crash. A plain-http upstream never carries the bearer.
+``Authorization: Bearer <bearer>`` itself. The bearer is read per request from the controller's
+read-only mounted ``instance-secret.json``, sent only in that header, never in a URL; the
+candidate's own key never goes upstream. No file or no host -> 503 "gpu offline", never a crash.
 An upstream 401/403 is the proxy's problem, not the candidate's (502). At most 3 generator
-requests are in flight (qwen35 does not batch; D1503), and an upstream call is stuck after 95 s.
-The fake upstream is plain http on 127.0.0.1 (the config is built directly); no network.
+requests are in flight (D1503), and an upstream call is stuck after 95 s. The fake upstream is
+plain http on 127.0.0.1 (the config is built directly); no network.
 """
 
 import http.client

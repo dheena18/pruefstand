@@ -1,4 +1,4 @@
-"""The llm-proxy's upstream: validation, the per-instance bearer and the forward call (D1510, D1514).
+"""The llm-proxy's upstream: checks, the per-instance bearer, the forward call (D1510, D1514).
 
 Two shapes are allowed. ``http://<host>:<port>`` without a bearer (the old tunnel on
 ``172.17.0.1``), and ``https://<dns-name>`` with a bearer **file**: the controller's
@@ -52,7 +52,7 @@ class Upstream:
 
 
 def read_bearer(path: Path) -> str | None:
-    """The bearer in ``{"bearer": ...}`` at ``path``; ``None`` when missing, unreadable or malformed."""
+    """The bearer at ``path`` (``{"bearer": ...}``); ``None`` if missing or malformed."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -114,11 +114,23 @@ def _error(reason: str) -> tuple[int, bytes]:
     return 502, json.dumps({"error": reason}).encode()
 
 
+def _headers(upstream: Upstream, fwd: Forward) -> dict[str, str] | None:
+    """Request headers with the bearer read now; ``None`` when a bearer file holds none."""
+    headers = {"Content-Type": "application/json"} if fwd.body is not None else {}
+    if upstream.bearer_file is not None:
+        bearer = read_bearer(upstream.bearer_file)
+        if bearer is None:
+            return None
+        headers["Authorization"] = f"Bearer {bearer}"
+    return headers
+
+
 def forward(upstream: Upstream, fwd: Forward, timeout_s: float) -> tuple[int, bytes]:
     """Send ``fwd`` upstream; return ``(status, body)``, or a 502 error body.
 
     Args:
-        upstream: the checked upstream; its bearer (read now) goes into the Authorization header only.
+        upstream: the checked upstream; its bearer (read now) goes only into the Authorization
+            header.
         fwd: method, path and body allowed by the policy.
         timeout_s: socket timeout for the call.
 
@@ -126,13 +138,8 @@ def forward(upstream: Upstream, fwd: Forward, timeout_s: float) -> tuple[int, by
         The upstream status and body; 502 when unreachable, redirected or refusing the bearer;
         503 "gpu offline" without a host or a valid bearer file.
     """
-    headers = {"Content-Type": "application/json"} if fwd.body is not None else {}
-    if upstream.bearer_file is not None:
-        bearer = read_bearer(upstream.bearer_file)
-        if upstream.base is None or bearer is None:
-            return _OFFLINE
-        headers["Authorization"] = f"Bearer {bearer}"
-    if upstream.base is None:
+    headers = _headers(upstream, fwd)
+    if upstream.base is None or headers is None:
         return _OFFLINE
     req = urllib.request.Request(  # noqa: S310 - scheme fixed to http/https by check_upstream
         upstream.base + fwd.path, data=fwd.body, method=fwd.method, headers=headers
