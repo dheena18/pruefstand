@@ -221,10 +221,10 @@ VM identity and coordination files (R11 Y1, D211-D213)
                     `run-gate` label and no PR label poll. `main` pushes and the nightly stay automatic. Fork PRs: the
                     owner pushes `gate/pr-N` (`scripts/mirror_fork_pr.sh --reviewed`), then dispatches; the executor
                     gates only when the `gate/pr-N` head equals the fork PR head at dispatch time
-  gate router       R13 (P1.1, D287): public `gate-router.yml` (`pull_request_target`, no checkout, GITHUB_TOKEN
+  gate router       R13 (P1.1, D287): public `gate-router.yml` (`workflow_run` from main, no checkout, GITHUB_TOKEN
                     `pull-requests: read` only) posts `pruefstand/gate` with a `pruefstand-bot` App installation token
                     minted from BOT_APP_ID/BOT_APP_KEY in the public environment `gate-router` (deployment branch `main`
-                    only, so only that workflow on `pull_request_target` can use it): success "not gated" (incl. "not
+                    only, so only that `workflow_run` workflow, which always runs from `main`, can use it): success "not gated" (incl. "not
                     gated (release version bump)", D105: release-please PR whose every changed patch line matches the
                     release-exempt line regex, D322) or pending "gated: awaiting tier-2 dispatch". It is the only
                     writer of "not gated"; the executor never posts it (P4.2)

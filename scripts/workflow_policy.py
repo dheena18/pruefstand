@@ -8,6 +8,7 @@ import re
 
 GATE_ROUTER = "gate-router.yml"
 GATE_ROUTER_ENV = "gate-router"
+GATE_ROUTER_RECORD = "gate-router-record.yml"  # the secret-free pull_request half (D1520)
 GATE_ROUTER_SECRETS = frozenset({"BOT_APP_ID", "BOT_APP_KEY"})
 APP_TOKEN_ACTION = "actions/create-github-app-token@"  # noqa: S105 (an action name, not a secret)
 
@@ -33,6 +34,10 @@ MODELS_READ_FILES: frozenset[str] = frozenset()
 
 # (file, job) -> reason, for ``actions: read`` (R13 P5.2).
 ACTIONS_READ: dict[tuple[str, str], str] = {
+    (
+        "gate-router.yml",
+        "route",
+    ): "lists the artifact names of the triggering recorder run (never downloads them, D1520)",
     (
         "demo-ready.yml",
         "fetch-artefacts",
@@ -124,6 +129,10 @@ OTHER_WRITE: dict[tuple[str, str, str], str] = {
 
 # (file, trigger) -> reason. Triggers that run with base-repo rights on attacker-influenced input.
 DANGEROUS_TRIGGERS: dict[tuple[str, str], str] = {
+    (
+        "gate-router.yml",
+        "workflow_run",
+    ): "D1520: replaces pull_request_target; main code only, no checkout, API re-reads",
     (
         "docs.yml",
         "workflow_run",

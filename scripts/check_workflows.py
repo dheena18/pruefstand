@@ -28,6 +28,7 @@ from workflow_policy import (
     FETCH_PR_CODE,
     GATE_ROUTER,
     GATE_ROUTER_ENV,
+    GATE_ROUTER_RECORD,
     GATE_ROUTER_SECRETS,
     ID_TOKEN_WRITE,
     MODELS_READ_FILES,
@@ -47,10 +48,10 @@ def _self_hosted(job: Doc) -> bool:
     return "self-hosted" in runs_on.lower()
 
 
-def _triggers_and_runners(name: str, doc: Doc) -> list[str]:
+def _triggers_and_runners(doc: Doc) -> list[str]:
     out = []
-    if "pull_request_target" in triggers(doc) and name != GATE_ROUTER:
-        out.append(f"pull_request_target is allowed only in {GATE_ROUTER}")
+    if "pull_request_target" in triggers(doc):
+        out.append("pull_request_target is forbidden in the public repo (D1520)")
     out += _crons(doc)
     for job_id, job in jobs(doc).items():
         if _self_hosted(job):
@@ -153,8 +154,10 @@ def _build_images(name: str, doc: Doc) -> list[str]:
 
 def _gate_router_job(job_id: str, job: Doc) -> list[str]:
     out = []
-    if job.get("permissions") != {"pull-requests": "read"}:
-        out.append(f"job {job_id}: permissions must be exactly {{pull-requests: read}}")
+    if job.get("permissions") != {"actions": "read", "pull-requests": "read"}:
+        out.append(
+            f"job {job_id}: permissions must be exactly {{actions: read, pull-requests: read}}"
+        )
     if environment(job) != GATE_ROUTER_ENV:
         out.append(f"job {job_id}: environment must be {GATE_ROUTER_ENV}")
     if "uses" in job:
@@ -177,14 +180,36 @@ def _gate_router_job(job_id: str, job: Doc) -> list[str]:
 
 
 def _gate_router(name: str, doc: Doc) -> list[str]:
-    if name != GATE_ROUTER or "pull_request_target" not in triggers(doc):
+    if name != GATE_ROUTER:
         return []
     out = [] if doc.get("permissions") == {} else ["top-level permissions must be {}"]
+    if {str(t) for t in triggers(doc)} != {"workflow_run"}:
+        out.append("the only trigger of gate-router.yml must be workflow_run (D1520)")
     for ref in sorted(set(SECRET_REF.findall("\n".join(strings(doc))))):
         if ref.upper() not in GATE_ROUTER_SECRETS:
             out.append(f"secrets.{ref}: only BOT_APP_ID and BOT_APP_KEY may be referenced")
     for job_id, job in jobs(doc).items():
         out += _gate_router_job(job_id, job)
+    return out
+
+
+def _gate_router_record(name: str, doc: Doc) -> list[str]:
+    """The ``pull_request`` half holds no token scope, no secret and no repository code (D1520)."""
+    if name != GATE_ROUTER_RECORD:
+        return []
+    out = [] if doc.get("permissions") == {} else ["top-level permissions must be {}"]
+    if {str(t) for t in triggers(doc)} != {"pull_request"}:
+        out.append("the only trigger of gate-router-record.yml must be pull_request")
+    if re.search(r"secrets\s*[.\[]", "\n".join(strings(doc)), re.IGNORECASE):
+        out.append("gate-router-record.yml must not reference any secret")
+    for job_id, job in jobs(doc).items():
+        if job.get("permissions") != {}:
+            out.append(f"job {job_id}: permissions must be {{}}")
+        if "environment" in job or "uses" in job:
+            out.append(f"job {job_id}: no environment and no reusable workflow")
+        for step in steps(job):
+            if _is_action(step, "actions/checkout") or _is_action(step, "./"):
+                out.append(f"job {job_id}: gate-router-record.yml runs no repository code")
     return out
 
 
@@ -206,12 +231,13 @@ def check_text(name: str, text: str) -> list[str]:
         return [f"{name}: invalid YAML: top level is not a mapping"]
     rules = [
         pins(doc, text),
-        _triggers_and_runners(name, doc),
+        _triggers_and_runners(doc),
         _permissions(name, doc),
         _secrets_and_envs(name, doc),
         _injection(doc),
         _build_images(name, doc),
         _gate_router(name, doc),
+        _gate_router_record(name, doc),
         executor_health(name, doc),
         no_repo_code(name, doc),
         curl_retries(doc),

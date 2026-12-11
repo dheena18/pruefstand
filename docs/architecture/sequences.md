@@ -9,7 +9,7 @@ executor repo `dheena18/pruefstand-gate`, which runs its own workflows from its 
 **pulls** work: PR gates start only from the owner's `workflow_dispatch` of `gate-executor.yml` (round 13
 P1.2), `baseline-promote.yml` polls `main`, nightlies run by schedule. Public workflow names: `ci.yml`, `ui.yml`, `docs.yml`,
 `security.yml`, `live-e2e.yml`, `cassettes.yml`, `action-selftest.yml`, `build-images.yml`,
-`gate-router.yml` (the only `pull_request_target` workflow, no checkout, posts with the `pruefstand-bot` App token from
+`gate-router.yml` (a `workflow_run` workflow (no `pull_request_target` anywhere, D1524), no checkout, posts with the `pruefstand-bot` App token from
 environment `gate-router`, X2.2, P1.1), `executor-health.yml`,
 `release-please.yml`, `release.yml`, `dataset-release.yml`, `deploy.yml`.
 Private: `gate-executor.yml`, `nightly.yml`, `baseline-promote.yml`, `backup.yml`. Sanitised data
@@ -77,7 +77,7 @@ sequenceDiagram
     actor Owner as Owner (browser or GitHub mobile app)
     participant Pub as Public repo (GitHub)
     participant Hosted as Hosted runner
-    participant Router as gate-router.yml (hosted, pull_request_target, no checkout, environment gate-router)
+    participant Router as gate-router.yml (hosted, workflow_run from main, no checkout, environment gate-router)
     participant GHCR as GHCR (public package)
     participant Priv as Private repo pruefstand-gate
     participant Exec as Executor runner (VM pruefstand-exec)
@@ -89,7 +89,7 @@ sequenceDiagram
     Dev->>Pub: push branch, open PR
     Pub->>Hosted: ci, ui, docs, security (tier 0, no secrets)
     Pub->>Hosted: live-e2e, action-selftest (tier 1, real CPU stack, deterministic gate, see 1a)
-    Pub->>Router: pull_request_target event (opened, synchronize, reopened)
+    Pub->>Router: workflow_run event (after gate-router-record on opened, synchronize, reopened)
     Router->>Pub: read changed files and patches via API (pull-requests read)
     alt no gated path changed, or release-exempt lines only
         Router->>App: mint App token, status pruefstand/gate = success "not gated" on the head SHA
@@ -172,7 +172,7 @@ sequenceDiagram
     Ext->>Pub: open PR from fork
     Pub->>Hosted: ci, ui, docs, security, live-e2e on pull_request (read-only token, no secrets, judge skipped)
     Hosted-->>Pub: checks (build-images builds but cannot push from a fork)
-    Note over Pub,Hosted: no self-hosted runner on this repo, only gate-router.yml uses pull_request_target (no checkout)
+    Note over Pub,Hosted: no self-hosted runner on this repo, gate-router.yml runs on workflow_run (no checkout, no pull_request_target)
     Maint->>Pub: review the diff
     opt worth a GPU run
         Maint->>Pub: scripts/mirror_fork_pr.sh N pushes the reviewed head to gate/pr-N (no PR is opened)
