@@ -69,7 +69,7 @@ flowchart TB
         build["build-images.yml<br/>rag-demo image + cosign keyless signature"]
         live["live-e2e.yml (tier 1)<br/>compose live: Qdrant :6333, rag-demo :8000,<br/>llama.cpp :8080, CPU embeddings :8090<br/>smoke_live, deterministic gate, real PR comment"]
         health["executor-health.yml (hourly)"]
-        router["gate-router.yml<br/>pull_request_target, no checkout,<br/>pull-requests read, App token from environment gate-router"]
+        router["gate-router.yml<br/>workflow_run from main, no checkout,<br/>pull-requests read, App token from environment gate-router"]
         ghm(["GitHub Models<br/>informational judge, ≤ 10 calls per PR"])
     end
 
@@ -172,7 +172,7 @@ touches the gate network, the LAN, the TrueNAS host, the GPU lock or the cluster
 | Artefact store | Source of truth for runs | Files (JSON, Parquet) | – |
 | RunIndex | Analytical queries across runs | DuckDB | Artefact store |
 | Dashboard-data repo | Public, sanitised run data, `runs/index.json`, sha256 manifest (`main`); `heartbeat.json` (branch `heartbeat`) | git (public repo) | `deploy.yml`, `executor-health.yml` (anonymous) |
-| Gate router | `gate-router.yml`: posts `pruefstand/gate` with the `pruefstand-bot` App token (environment `gate-router`, deployment branch `main`): success "not gated" for PRs without gated paths or with release-exempt lines only, `pending` "gated: awaiting tier-2 dispatch" otherwise; no checkout (X2.2, P1.1) | GitHub Actions (hosted, `pull_request_target`) | public repo API (changed files, statuses) |
+| Gate router | `gate-router.yml`: posts `pruefstand/gate` with the `pruefstand-bot` App token (environment `gate-router`, deployment branch `main`): success "not gated" for PRs without gated paths or with release-exempt lines only, `pending` "gated: awaiting tier-2 dispatch" otherwise; no checkout (X2.2, P1.1) | GitHub Actions (hosted, `workflow_run`) | public repo API (changed files, statuses) |
 | Dashboard | Browse runs, diffs, slices, cases | Next.js, TS strict, Tailwind, Recharts | Sanitised artefacts, demo API |
 | Demo API (optional) | Public "try it" on the VM behind a Cloudflare Tunnel (Y7.5) | rag-demo image + in-process rate limit + daily request budget | llama.cpp generator on the VM CPU |
 | Tier-1 live CI | Deterministic smoke gate on every PR | GitHub Actions, docker compose `live`, llama.cpp, CPU embeddings | GitHub Models (informational judge), GitHub API |

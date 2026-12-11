@@ -1,6 +1,7 @@
 """The security-relevant shape of the tier-1 workflows (T1.12 S6, security model of the prompt)."""
 
 import pytest
+import yaml
 from testsupport.workflow_checks import (
     ACTIONS,
     SCENARIOS,
@@ -135,7 +136,8 @@ def test_pull_request_runs_never_write_the_caches(live: tuple[Doc, str]) -> None
 
 def test_no_pull_request_target_and_no_self_hosted_runner() -> None:
     for path in sorted(WORKFLOWS.glob("*.yml")):
-        if path.name != "gate-router.yml":
-            assert "pull_request_target" not in path.read_text(encoding="utf-8"), path.name
+        # D1520: no exception any more (gate-router.yml runs on workflow_run); comments may name it
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert "pull_request_target" not in (doc.get("on") or doc.get(True) or {}), path.name
     for name in ("live-e2e.yml", "action-selftest.yml"):
         assert "self-hosted" not in read(name)

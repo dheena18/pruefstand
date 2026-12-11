@@ -24,7 +24,7 @@ Prüfstand is pre-1.0. Only the `main` branch receives security fixes until the 
 ## Scope
 
 In scope: the gate (the `pruefstand` package and CLI), the GitHub Action, the dashboard, the CI workflows in
-`.github/workflows` (including the `pull_request_target` gate-router workflow), and `infra/gate-executor`.
+`.github/workflows` (including the `workflow_run` gate-router workflow), and `infra/gate-executor`.
 
 Out of scope: vulnerabilities in third-party dependencies, unless this repository uses them in an unsafe way.
 Report those to the upstream project.
