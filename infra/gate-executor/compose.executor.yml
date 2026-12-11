@@ -79,16 +79,29 @@ services:
     build:
       context: ./llm-proxy
     # A normal container, never network_mode: host (D242). gate-net: the candidate reaches it as
-    # http://llm-proxy:11500; proxy-egress: its only way out, to LLM_PROXY_UPSTREAM (the tunnel on 172.17.0.1).
+    # http://llm-proxy:11500; proxy-egress: its only way out, to LLM_PROXY_UPSTREAM: the Vast instance behind its
+    # named Cloudflare tunnel, https with the bearer in the Authorization header only (ADR-0022, D1510).
     networks: [gate-net, proxy-egress]
     environment:
       PRUEFSTAND_CANDIDATE_API_KEY: ${PRUEFSTAND_CANDIDATE_API_KEY:?set by the orchestrator from runner.env}
       LLM_PROXY_POLICY: ${LLM_PROXY_POLICY:?written by the orchestrator from infra/gpu/models.yaml}
-      LLM_PROXY_UPSTREAM: http://172.17.0.1:11434
+      # empty host or no secret file = "gpu offline" (503) at request time; compose starts without a GPU (D1514)
+      LLM_PROXY_UPSTREAM: https://${PRUEFSTAND_GPU_TUNNEL_HOST:-}
+      LLM_PROXY_BEARER_FILE: /run/pruefstand-gpu/instance-secret.json
+    # The controller's per-instance bearer, read per request. A directory mount, because the controller
+    # replaces the file by rename; gpu/secret/ (0700, user pruefstand) holds nothing else; never created by
+    # docker (a root-owned directory would lock the controller out).
+    volumes:
+      - type: bind
+        source: ${PRUEFSTAND_DATA_ROOT:-/mnt/pruefstand}/gpu/secret
+        target: /run/pruefstand-gpu
+        read_only: true
+        bind:
+          create_host_path: false
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    user: "10001:10001"
+    user: "${PRUEFSTAND_UID:-10001}:${PRUEFSTAND_GID:-10001}"  # pruefstand's ids, so the 0600 secret is readable; root refused at start
     pids_limit: 128      # D1072: bounded threads per proxy
     mem_limit: 256m
     labels:
