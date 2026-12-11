@@ -1,0 +1,36 @@
+# gate-router-record.yml (T6.2b S1b, D1524). Secret-free first half of the gate router: on every PR event it only
+# records the PR number as an artifact name. No checkout, no token scope, no secrets: it works unchanged for fork
+# PRs. The `gate-router` workflow (workflow_run, from main) treats the name as an untrusted hint and re-reads
+# everything through the API. A PR may edit this file; that cannot change what gate-router posts.
+name: gate-router-record
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: gate-router-record-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Write the PR number
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          case "$PR_NUMBER" in ''|*[!0-9]*) echo "bad PR number" >&2; exit 1 ;; esac
+          mkdir -p record
+          printf '%s\n' "$PR_NUMBER" > record/pr-number.txt
+      - name: Upload the record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-router-pr-${{ github.event.pull_request.number }}
+          path: record/pr-number.txt
+          retention-days: 1
+          if-no-files-found: error

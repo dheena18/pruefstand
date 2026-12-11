@@ -1,16 +1,13 @@
 """Ready check of a new instance before any job is released (ADR-0022 items 5/8, D1512).
 
-In order: the bearer opens ``/api/version`` and no token is refused; ``/api/tags`` and ``/api/ps``
-list no model at all (:func:`models_present`; the template leaves ``OLLAMA_MODEL`` unset, and an
-image that pulled something by itself is caught here, before our first pull); the serve set is
-pulled (``/api/pull`` with ``stream: false`` again and again: a pull longer than the tunnel's 100 s
+In order: the bearer opens ``/api/version`` and no token is refused; the serve set is pulled
+(``/api/pull`` with ``stream: false`` again and again: a pull longer than the tunnel's 100 s
 window gets a 524, and Ollama resumes the partial blobs on the next call); every ``/api/tags``
 digest equals the catalogue pin, and a different **judge** digest is a STOP (owner correction 7:
 report before anything judged runs); the models are preloaded generator -> judge -> bge-m3 with
 exactly the catalogue options (D1504); ``/api/ps`` shows all three fully in VRAM.
 """
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -80,31 +77,6 @@ def check_auth(authed: Transport, anon: Transport) -> None:
     if status not in (401, 403):
         msg = f"/api/version without a token: HTTP {status}, expected 401"
         raise ReadyError(msg)
-
-
-_SAFE_NAME = re.compile(r"[A-Za-z0-9._:/@+-]{1,200}")
-UNPRINTABLE = "<unprintable name>"
-
-
-def _names(authed: Transport, path: str) -> list[str]:
-    status, body = authed("GET", path, None)
-    if status != 200 or not isinstance(body, dict):
-        msg = f"{path} unreadable before the first pull: HTTP {status}"
-        raise ReadyError(msg)
-    models = body.get("models") or []
-    names = (
-        [m.get("name") for m in models if isinstance(m, dict)] if isinstance(models, list) else []
-    )
-    return [n if isinstance(n, str) and _SAFE_NAME.fullmatch(n) else UNPRINTABLE for n in names]
-
-
-def models_present(authed: Transport) -> list[str]:
-    """Every model ``/api/tags`` lists or ``/api/ps`` holds, sorted; [] on a fresh instance.
-
-    A name outside ``[A-Za-z0-9._:/@+-]`` is reported as ``UNPRINTABLE`` (the instance is not
-    trusted). An unreadable listing raises :class:`ReadyError`, never counts as empty.
-    """
-    return sorted({*_names(authed, "/api/tags"), *_names(authed, "/api/ps")})
 
 
 def _listed(authed: Transport) -> dict[str, str]:

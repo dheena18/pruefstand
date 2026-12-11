@@ -13,7 +13,6 @@ from vast.ready import (
     check_auth,
     check_digests,
     check_placement,
-    models_present,
     preload,
     pull_all,
 )
@@ -152,31 +151,3 @@ def test_hf_tags_with_upper_case_quant_names_resolve_in_the_catalogue() -> None:
     assert cat.by_tag(GEN)["role"] == "generator"
     with pytest.raises(cat.UsageError):
         cat.by_tag("hf.co/x;rm")
-
-
-def test_a_fresh_instance_lists_no_model_before_the_first_pull() -> None:
-    empty = Ollama({("GET", "/api/tags"): [(200, {"models": []})], ("GET", "/api/ps"): [(200, {})]})
-    assert models_present(empty) == []
-    assert [c[1] for c in empty.calls] == ["/api/tags", "/api/ps"]
-
-
-def test_any_listed_or_loaded_model_is_reported_by_a_safe_name() -> None:
-    odd = {"name": "x\u001b[31m;rm -rf"}  # never echoed as is
-    ollama = Ollama(
-        {
-            ("GET", "/api/tags"): [(200, {"models": [{"name": "llama3.2:1b"}, odd]})],
-            ("GET", "/api/ps"): [(200, {"models": [{"name": "qwen3:0.6b"}]})],
-        }
-    )
-    assert models_present(ollama) == ["<unprintable name>", "llama3.2:1b", "qwen3:0.6b"]
-
-
-@pytest.mark.parametrize("path", ["/api/tags", "/api/ps"])
-def test_an_unreadable_listing_is_not_taken_as_empty(path: str) -> None:
-    replies: dict[tuple[str, str], list[tuple[int, Any]]] = {
-        ("GET", "/api/tags"): [(200, {"models": []})],
-        ("GET", "/api/ps"): [(200, {})],
-    }
-    replies[("GET", path)] = [(502, None)]
-    with pytest.raises(ReadyError, match=path):
-        models_present(Ollama(replies))

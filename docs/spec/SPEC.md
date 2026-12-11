@@ -492,7 +492,7 @@ Layering (enforced by import-linter, ADR-0016) is defined in `CLAUDE.md` §4. `g
    commit status `pruefstand/gate`. Full artefacts stay in the private repo.
 9. After merge to `main`: `baseline-promote.yml` (private, polls `main` every 15 min) promotes main's
    run to the `main` baseline. PRs touching no gated path get `pruefstand/gate` = success "not gated",
-   posted by the public `gate-router.yml` (`pull_request_target`, no checkout, `pull-requests: read`; it
+   posted by the public `gate-router.yml` (`workflow_run` from main, no checkout, `pull-requests: read`; it
    posts with the **`pruefstand-bot` App token** minted from the key in environment `gate-router`, which only
    that workflow on `main` can use; round 13 P1.1); gated PRs get `pending` "gated: awaiting tier-2
    dispatch" from it until the executor reports.
@@ -734,8 +734,8 @@ Profiles: `apps/rag-demo/configs/rag.yaml` (tier 1, CPU) and `apps/rag-demo/conf
 | Nightly | private executor | window **22:00–06:00 Europe/Berlin** (two UTC cron entries for CET/CEST; a hosted guard accepts the one that matches the current Berlin offset, by `github.event.schedule`, not by start hour; one orchestrator job with a hard 06:00 deadline checked before each phase; round 11 Y4.3, round 12 N4.3) | night-judge anchor check first, then refusal stratum + block *k* of `full` (`--stratum all --block auto`, *k* = `state/nightly_counter` mod 3, ≤ 600 cases, ≤ 8 h; generation on GPU0 overlapped with judging on GPU1) vs ref `nightly-b<k>`, drift vs `release-b<k>`; a hosted guard job sets `run=true\|false` and the nightly job runs only `if: needs.guard.outputs.run == 'true'` (round 13 P2.1); skipped nights reported; `cause-switches` weekly (Sunday); mutmut runs in public `ci.yml` | private repo |
 | Release | public repo, GitHub-hosted | release-please (token of GitHub App `pruefstand-release`: contents + pull_requests write, used only by `release-please.yml`) | PyPI (Trusted Publishing), GHCR images built on the tag (cosign + SBOM); optional sync to `pruefstand-action` | OIDC |
 
-Rules: no self-hosted runner and no secret in the public repo; `pull_request_target` only in
-`gate-router.yml` (the single documented exception: no checkout, `statuses: write` +
+Rules: no self-hosted runner and no secret in the public repo; no `pull_request_target`; `gate-router.yml`
+runs on `workflow_run` (D1524: no checkout, `actions: read` +
 `pull-requests: read`, posts "not gated" for PRs without a gated path); minimal
 `permissions:` per job; all third-party actions pinned by commit SHA; the executor never runs workflow
 files or gate config from the PR. Required checks include `live-e2e / gate` (tier 1) and the commit status **`pruefstand/gate`**

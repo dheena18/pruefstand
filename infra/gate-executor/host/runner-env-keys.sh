@@ -6,9 +6,7 @@
 # PRUEFSTAND_GPU_TUNNEL_HOST, VAST_TEMPLATE_ID, PRUEFSTAND_CF_API_TOKEN (Cloudflare Tunnel read only),
 # PRUEFSTAND_CF_ACCOUNT_ID, PRUEFSTAND_CF_TUNNEL_ID and PRUEFSTAND_ALERT_TOKEN that is missing (D1507,
 # D1514; the GPU bearer is per instance, written by the controller, never here); all answers are checked before anything is written (exit 2, file
-# unchanged, the value never shown). --vast also adds PRUEFSTAND_DATA_ROOT=/mnt/pruefstand (the VM data
-# root, ADR-0019) when it is missing, without a prompt: the GPU controller refuses to start without it.
-# RUNNER_ENV_TTY overrides /dev/tty (tests only).
+# unchanged, the value never shown). RUNNER_ENV_TTY overrides /dev/tty (tests only).
 # Owner, on the VM, as the file's owner (the script is read from stdin):
 #   sudo -u pruefstand bash -s -- /home/pruefstand/runner.env < infra/gate-executor/host/runner-env-keys.sh
 #   sudo -u pruefstand bash -s -- --vast /home/pruefstand/runner.env < infra/gate-executor/host/runner-env-keys.sh
@@ -32,7 +30,6 @@ die() { echo "runner-env-keys: $1" >&2; exit 2; }
 # Entered by the owner (D1507); the shapes keep runner.env parsing trivial and catch paste errors.
 vast_keys=(VAST_API_KEY PRUEFSTAND_GPU_TUNNEL_HOST VAST_TEMPLATE_ID PRUEFSTAND_CF_API_TOKEN
   PRUEFSTAND_CF_ACCOUNT_ID PRUEFSTAND_CF_TUNNEL_ID PRUEFSTAND_ALERT_TOKEN)
-DATA_ROOT_DEFAULT=/mnt/pruefstand
 HOST_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
 bad_value() {  # $1 key, $2 value; prints why the value is refused (never the value), or nothing
   case "$1" in
@@ -157,7 +154,7 @@ state() {  # prints missing | empty | set for key $1 (names and blankness only),
 }
 
 checked=("${keys[@]}")
-[ "$vast" = 0 ] || checked+=("${vast_keys[@]}" PRUEFSTAND_DATA_ROOT)
+[ "$vast" = 0 ] || checked+=("${vast_keys[@]}")
 for key in "${checked[@]}"; do
   found="$(state "$key")"
   case "$found" in
@@ -197,14 +194,6 @@ for key in "${vast_keys[@]}"; do
   append_line "$key=${entered[$key]}"
   echo "$key: added"
 done
-if [ "$vast" = 1 ]; then
-  if [ "$(state PRUEFSTAND_DATA_ROOT)" = set ]; then
-    echo "PRUEFSTAND_DATA_ROOT: present, kept"
-  else
-    append_line "PRUEFSTAND_DATA_ROOT=$DATA_ROOT_DEFAULT"
-    echo "PRUEFSTAND_DATA_ROOT: added"
-  fi
-fi
 for key in "${keys[@]}"; do
   if [ "$(state "$key")" = set ]; then
     echo "$key: present, kept"

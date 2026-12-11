@@ -16,18 +16,15 @@ from vast.alerts import AlertSink
 from vast.connectors import CF_BASE, Verdict, check_connectors
 from vast.controller_config import Config
 from vast.controller_deps import Deps
-from vast.controller_files import Files
 from vast.forwarder import Activity, Sender, https_sender
 from vast.gpu_lock import lock_is_free, lock_path
 from vast.gpu_mem import parse_nvidia_smi, write_gpu_mem
-from vast.http_json import Transport, https_transport
+from vast.http_json import https_transport
 from vast.ready import (
-    ReadyError,
     StoppingError,
     check_auth,
     check_digests,
     check_placement,
-    models_present,
     preload,
     pull_all,
 )
@@ -107,21 +104,10 @@ class Wiring:
             raise StoppingError(msg)
         authed = https_transport(self.cfg.tunnel_base, bearer)
         check_auth(authed, https_transport(self.cfg.tunnel_base, None))
-        self._require_no_models(authed)
         pull_all(authed, self.cfg.serve, attempts=PULL_ATTEMPTS, stopping=self.stop.is_set)
         check_digests(authed, self.cfg.serve)
         preload(authed, self.cfg.serve)
         check_placement(authed, self.cfg.serve)
-
-    def _require_no_models(self, authed: Transport) -> None:
-        """Record the listing for the proof; any model before our first pull is a ReadyError."""
-        present = models_present(authed)
-        files = Files(self.cfg.gpu_dir)
-        inst = files.load_instance()
-        files.save_pre_pull(inst.instance_id if inst else 0, present)
-        if present:  # the alert gets a count only: the names come from an untrusted instance
-            msg = f"unexpected model before the first pull ({len(present)} listed)"
-            raise ReadyError(msg)
 
     def heartbeat(self, bearer: str) -> bool:
         """``GET /api/version`` with the bearer answers 200."""

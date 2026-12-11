@@ -11,7 +11,6 @@ from vast.proofs import (
     TEMPLATE_ENV,
     check_auth_forms,
     check_ports,
-    check_pre_pull,
     check_template_env,
     run_proofs,
 )
@@ -49,26 +48,12 @@ def test_the_template_env_survives() -> None:
     assert check_template_env(GOOD_ENV) == []
 
 
-def test_ollama_model_may_be_unset_because_vast_refuses_an_empty_value() -> None:
-    unset = b"\n".join(x for x in GOOD_ENV.split(b"\n") if not x.startswith(b"OLLAMA_MODEL="))
-    assert b"OLLAMA_MODEL=" not in unset
-    assert check_template_env(unset) == []
-
-
-def test_a_set_ollama_model_fails_the_proof() -> None:
-    # the image would pull it at start: not ours, not pinned, and it takes VRAM
-    env = GOOD_ENV.replace(b"OLLAMA_MODEL=\n", b"OLLAMA_MODEL=llama3.2:1b\n")
-    assert check_template_env(env) == ["OLLAMA_MODEL differs from the template"]
-
-
 @pytest.mark.parametrize(
     ("drop", "problem"),
     [
         (b"PORTAL_CONFIG=", "PORTAL_CONFIG"),
         (b"OLLAMA_NUM_PARALLEL=4", "OLLAMA_NUM_PARALLEL"),
         (b"LOADER_COMMIT=", "LOADER_COMMIT"),
-        (b"OLLAMA_MAX_LOADED_MODELS=", "OLLAMA_MAX_LOADED_MODELS"),
-        (b"OLLAMA_KV_CACHE_TYPE=", "OLLAMA_KV_CACHE_TYPE"),
     ],
 )
 def test_a_dropped_or_changed_template_value_is_named(drop: bytes, problem: str) -> None:
@@ -119,38 +104,12 @@ def test_run_proofs_reports_every_check_without_secrets() -> None:
         ports=frozenset({"8080/tcp", "21434/tcp"}),
         probe=_transport(ok),
         bearer=BEARER,
-        pre_pull=check_pre_pull({"instance_id": 7, "models": []}, 7),
     )
-    assert lines == [
-        "PASS template env",
-        "PASS ports",
-        "PASS auth forms",
-        "PASS no model before the first pull",
-    ]
-    bad = run_proofs(
-        env_out=b"", ports=frozenset(), probe=_transport({}), bearer=BEARER,
-        pre_pull=check_pre_pull(None, 7),
-    )  # fmt: skip
+    assert lines == ["PASS template env", "PASS ports", "PASS auth forms"]
+    bad = run_proofs(env_out=b"", ports=frozenset(), probe=_transport({}), bearer=BEARER)
     assert [line.split(":")[0] for line in bad] == [
         "FAIL template env",
         "FAIL ports",
         "FAIL auth forms",
-        "FAIL no model before the first pull",
     ]
     assert all(BEARER not in line for line in bad)
-
-
-@pytest.mark.parametrize(
-    ("record", "problems"),
-    [
-        ({"instance_id": 7, "models": []}, []),
-        ({"instance_id": 7, "models": ["llama3.2:1b"]}, ["unexpected model: llama3.2:1b"]),
-        ({"instance_id": 6, "models": []}, ["no pre-pull record for this instance"]),
-        (None, ["no pre-pull record for this instance"]),
-        ({"instance_id": 7, "models": "x"}, ["no pre-pull record for this instance"]),
-    ],
-)
-def test_the_pre_pull_record_must_be_empty_and_this_instances(
-    record: object, problems: list[str]
-) -> None:
-    assert check_pre_pull(record, 7) == problems

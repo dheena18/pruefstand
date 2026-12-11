@@ -6,7 +6,6 @@ allow-lists (``workflow_policy.py``) are documented in ``docs/engineering/ci-cd.
 """
 
 import argparse
-import re
 import sys
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -14,21 +13,25 @@ from pathlib import Path
 import yaml
 from workflow_curl import curl_retries
 from workflow_executor_health import executor_health
+from workflow_gate_router import (
+    SECRET_REF,
+    gate_router,
+    gate_router_record,
+    is_action,
+    record_name_clash,
+)
 from workflow_hardening import check_action_text, hardening, pins
 from workflow_model import Doc, environment, jobs, steps, strings, triggers
 from workflow_no_repo_code import no_repo_code
 from workflow_policy import (
     ACTIONS_READ,
-    APP_TOKEN_ACTION,
     BRACKET_NAME,
     BUILD_IMAGES,
     BUILD_IMAGES_REF,
     CONTENTS_WRITE,
     EXPRESSION,
-    FETCH_PR_CODE,
     GATE_ROUTER,
     GATE_ROUTER_ENV,
-    GATE_ROUTER_SECRETS,
     ID_TOKEN_WRITE,
     MODELS_READ_FILES,
     PAGES_WRITE,
@@ -36,8 +39,6 @@ from workflow_policy import (
     UNTRUSTED,
 )
 from workflow_schedule import crons as _crons
-
-SECRET_REF = re.compile(r"secrets(?:\s*\.\s*|\s*\[\s*['\"])(\w+)", re.IGNORECASE)
 
 
 def _self_hosted(job: Doc) -> bool:
@@ -47,10 +48,10 @@ def _self_hosted(job: Doc) -> bool:
     return "self-hosted" in runs_on.lower()
 
 
-def _triggers_and_runners(name: str, doc: Doc) -> list[str]:
+def _triggers_and_runners(doc: Doc) -> list[str]:
     out = []
-    if "pull_request_target" in triggers(doc) and name != GATE_ROUTER:
-        out.append(f"pull_request_target is allowed only in {GATE_ROUTER}")
+    if "pull_request_target" in triggers(doc):
+        out.append("pull_request_target is forbidden in the public repo (D1524)")
     out += _crons(doc)
     for job_id, job in jobs(doc).items():
         if _self_hosted(job):
@@ -131,60 +132,19 @@ def _injection(doc: Doc) -> list[str]:
     return out
 
 
-def _is_action(step: Doc, prefix: str) -> bool:
-    return str(step.get("uses", "")).lower().startswith(prefix)
-
-
 def _build_images(name: str, doc: Doc) -> list[str]:
     if name != BUILD_IMAGES:
         return []
     out = []
     for job_id, job in jobs(doc).items():
         for step in steps(job):
-            if _is_action(step, "actions/checkout"):
+            if is_action(step, "actions/checkout"):
                 with_ = step.get("with")
                 ref = with_.get("ref") if isinstance(with_, dict) else None
                 if ref != BUILD_IMAGES_REF:
                     out.append(
                         f"job {job_id}: checkout ref must be {BUILD_IMAGES_REF} (head.sha, X2.4)"
                     )
-    return out
-
-
-def _gate_router_job(job_id: str, job: Doc) -> list[str]:
-    out = []
-    if job.get("permissions") != {"pull-requests": "read"}:
-        out.append(f"job {job_id}: permissions must be exactly {{pull-requests: read}}")
-    if environment(job) != GATE_ROUTER_ENV:
-        out.append(f"job {job_id}: environment must be {GATE_ROUTER_ENV}")
-    if "uses" in job:
-        out.append(f"job {job_id}: {GATE_ROUTER} must not call a reusable workflow (uses)")
-    for step in steps(job):
-        if _is_action(step, "actions/checkout"):
-            out.append(f"job {job_id}: {GATE_ROUTER} must not use actions/checkout")
-        if _is_action(step, "./"):
-            out.append(f"job {job_id}: {GATE_ROUTER} must not use a local action")
-        if _is_action(step, "actions/download-artifact") or FETCH_PR_CODE.search(
-            str(step.get("run", ""))
-        ):
-            out.append(f"job {job_id}: {GATE_ROUTER} fetches PR code")
-        refs = SECRET_REF.findall("\n".join(strings(step)))
-        if any(r.upper().startswith("BOT_APP_") for r in refs) and not _is_action(
-            step, APP_TOKEN_ACTION
-        ):
-            out.append(f"job {job_id}: secrets.BOT_APP_* only in a create-github-app-token step")
-    return out
-
-
-def _gate_router(name: str, doc: Doc) -> list[str]:
-    if name != GATE_ROUTER or "pull_request_target" not in triggers(doc):
-        return []
-    out = [] if doc.get("permissions") == {} else ["top-level permissions must be {}"]
-    for ref in sorted(set(SECRET_REF.findall("\n".join(strings(doc))))):
-        if ref.upper() not in GATE_ROUTER_SECRETS:
-            out.append(f"secrets.{ref}: only BOT_APP_ID and BOT_APP_KEY may be referenced")
-    for job_id, job in jobs(doc).items():
-        out += _gate_router_job(job_id, job)
     return out
 
 
@@ -206,12 +166,14 @@ def check_text(name: str, text: str) -> list[str]:
         return [f"{name}: invalid YAML: top level is not a mapping"]
     rules = [
         pins(doc, text),
-        _triggers_and_runners(name, doc),
+        _triggers_and_runners(doc),
         _permissions(name, doc),
         _secrets_and_envs(name, doc),
         _injection(doc),
         _build_images(name, doc),
-        _gate_router(name, doc),
+        gate_router(name, doc),
+        gate_router_record(name, doc),
+        record_name_clash(name, doc),
         executor_health(name, doc),
         no_repo_code(name, doc),
         curl_retries(doc),

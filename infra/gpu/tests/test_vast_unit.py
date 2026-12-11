@@ -43,31 +43,3 @@ def test_it_never_runs_beside_the_old_cluster_tunnel_on_11434() -> None:
     assert unit["Conflicts"] == ["pruefstand-tunnel.service"]
     assert "network-online.target" in unit["After"][0]
     assert _section("Install")["WantedBy"] == ["multi-user.target"]
-
-
-README = (Path(__file__).resolve().parents[1] / "vast" / "README.md").read_text(encoding="utf-8")
-
-
-def _readme_runner() -> str:
-    start = README.index("gpu() {")
-    return README[start : README.index("\n}\n", start)]
-
-
-def test_the_readme_commands_run_like_the_unit_with_runner_env_parsed_by_systemd() -> None:
-    # runner.env is parsed by systemd (EnvironmentFile=), never sourced by bash (D1509)
-    service, runner = _section("Service"), _readme_runner()
-    assert "sudo systemd-run" in runner
-    assert "--pipe --wait" in runner
-    assert f"--uid={service['User'][0]} --gid={service['Group'][0]}" in runner
-    assert f"-p EnvironmentFile={service['EnvironmentFile'][0]}" in runner
-    assert f"-p WorkingDirectory={service['WorkingDirectory'][0]}" in runner
-    assert f"-p UMask={service['UMask'][0]}" in runner
-    assert f"-E {service['Environment'][0]}" in runner
-    assert service["ExecStart"][0].removesuffix(" serve") + ' "$@"' in runner
-    assert "set -a" not in README
-    assert ". /home/pruefstand/runner.env" not in README
-
-
-def test_the_readme_shows_every_owner_command() -> None:
-    for command in ("gpu status", "gpu keygen", "gpu request 1", "gpu proof"):
-        assert f"\n{command}" in README

@@ -2,9 +2,8 @@
 
 ``instance.json`` (0600: instance id, machine id, block; never an address), ``blacklist.json``
 (machine ids), ``done.json`` (finished blocks), ``request.json`` (a block the owner asked for),
-``leases/<pid>`` (jobs running now; a lease whose process is gone is dropped), ``signals/``
-(``job-failed`` marks from the lease wrapper) and ``pre-pull.json`` (what the instance listed
-before the first pull, for the instance-1 proof). The state file and the instance secret
+``leases/<pid>`` (jobs running now; a lease whose process is gone is dropped) and ``signals/``
+(``job-failed`` marks from the lease wrapper). The state file and the instance secret
 (``secret/instance-secret.json``, D1514) have their own modules.
 """
 
@@ -74,16 +73,6 @@ class Files:
             return Instance(int(raw["instance_id"]), int(raw["machine_id"]), int(raw["block"]))
         except (KeyError, TypeError, ValueError):
             return None
-
-    def save_pre_pull(self, instance_id: int, models: list[str]) -> None:
-        """Record what ``instance_id`` listed before the first pull (0640, model names only)."""
-        _write_json(
-            self.path("pre-pull.json"), {"instance_id": instance_id, "models": models}, 0o640
-        )
-
-    def load_pre_pull(self) -> object:
-        """The raw pre-pull record, or ``None``; :func:`vast.proofs.check_pre_pull` judges it."""
-        return _read_json(self.path("pre-pull.json"))
 
     def clear_instance(self) -> None:
         """Forget the instance (after a confirmed destroy)."""

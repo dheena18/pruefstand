@@ -8,9 +8,6 @@ The env is read with :attr:`vast.remote.RemoteCommand.TEMPLATE_ENV`, which lists
 non-secret names, and the problems never echo a value. The auth check proves that the instance
 bearer opens ``/api/version`` and every other form is refused. That the old account-level
 password is refused is the owner's check: the controller never knows that value.
-``OLLAMA_MODEL`` may be unset or empty (Vast refuses an empty value, so the template leaves it
-unset); any other value fails. The ready check records what the instance listed before our first
-pull (``pre-pull.json``); :func:`check_pre_pull` requires that record, for this instance, empty.
 """
 
 import re
@@ -21,6 +18,7 @@ PORTAL_CONFIG = (
     "localhost:8080:18080:/:Jupyter|localhost:8080:8080:/terminals/1:Jupyter Terminal"
 )
 TEMPLATE_ENV: dict[str, re.Pattern[str]] = {
+    "OLLAMA_MODEL": re.compile(""),
     "OLLAMA_MAX_LOADED_MODELS": re.compile("3"),
     "OLLAMA_NUM_PARALLEL": re.compile("4"),
     "OLLAMA_KEEP_ALIVE": re.compile("-1"),
@@ -30,7 +28,6 @@ TEMPLATE_ENV: dict[str, re.Pattern[str]] = {
     "LOADER_COMMIT": re.compile("[0-9a-f]{40}"),
     "LOADER_SHA256": re.compile("[0-9a-f]{64}"),
 }
-OPTIONAL_EMPTY = ("OLLAMA_MODEL",)  # unset or empty; never a model the image would pull at start
 REQUIRED_PORTS = ("8080/tcp", "21434/tcp")
 # Allow-list: exactly the template's ports, plus 22/tcp, which Vast's SSH/Jupyter launch modes map
 # for direct SSH (sshd, account keys only). The controller itself uses Vast's SSH proxy endpoint
@@ -52,7 +49,6 @@ def check_template_env(out: bytes) -> list[str]:
             problems.append(f"{name} is missing")
         elif not pattern.fullmatch(seen[name]):
             problems.append(f"{name} differs from the template")
-    problems += [f"{n} differs from the template" for n in OPTIONAL_EMPTY if seen.get(n, "")]
     return problems
 
 
@@ -78,27 +74,12 @@ def check_auth_forms(probe: Probe, bearer: str) -> list[str]:
     return problems
 
 
-def check_pre_pull(record: object, instance_id: int) -> list[str]:
-    """The ``pre-pull.json`` record is this instance's and lists no model; [] = clean."""
-    ok = isinstance(record, dict) and record.get("instance_id") == instance_id
-    models = record.get("models") if isinstance(record, dict) else None
-    if not ok or not isinstance(models, list):
-        return ["no pre-pull record for this instance"]
-    return [f"unexpected model: {', '.join(map(str, models))}"] if models else []
-
-
-def run_proofs(
-    *, env_out: bytes, ports: frozenset[str], probe: Probe, bearer: str, pre_pull: list[str]
-) -> list[str]:
-    """One ``PASS <check>`` or ``FAIL <check>: <problems>`` line per check, never a secret.
-
-    ``pre_pull`` is :func:`check_pre_pull` of the recorded listing.
-    """
+def run_proofs(*, env_out: bytes, ports: frozenset[str], probe: Probe, bearer: str) -> list[str]:
+    """One ``PASS <check>`` or ``FAIL <check>: <problems>`` line per check, never a secret."""
     results = {
         "template env": check_template_env(env_out),
         "ports": check_ports(ports),
         "auth forms": check_auth_forms(probe, bearer),
-        "no model before the first pull": pre_pull,
     }
     return [
         f"FAIL {name}: {'; '.join(problems)}" if problems else f"PASS {name}"
