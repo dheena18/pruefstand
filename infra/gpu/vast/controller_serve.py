@@ -23,7 +23,7 @@ from vast.controller_wiring import BearerSwitch, Wiring, ensure_ssh_key
 from vast.forwarder import Activity, serve_forwarder
 from vast.http_json import https_transport
 from vast.instance_secret import read_bearer
-from vast.proofs import run_proofs
+from vast.proofs import check_pre_pull, run_proofs
 from vast.remote import RemoteCommand
 from vast.vast_api import VastApi
 
@@ -86,6 +86,7 @@ def proof() -> int:
         ports=wiring.api.mapped_ports(inst.instance_id),
         probe=probe,
         bearer=bearer,
+        pre_pull=check_pre_pull(files.load_pre_pull(), inst.instance_id),
     )
     verdict = wiring.connectors(ep.public_ip)
     ok = verdict is Verdict.OK

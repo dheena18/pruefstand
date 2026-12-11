@@ -16,9 +16,9 @@ Owner path (`scripts/merge_paths.py`). Decisions: D1502–D1505, D1508.
 | On-start | `loader.sh`, verbatim | D1505 c, D1508 |
 | Ports | `-p 8080:8080 -p 21434:21434`; **not** 1111, 7860 or 11434 | 21434 = Caddy with the bearer (D1502); 1111 unmapped so nobody outside reaches the portal page that opens quick tunnels (D1508); 11434 never |
 | `PORTAL_CONFIG` | `localhost:1111:11111:/:Instance Portal\|localhost:21434:11434:/:Ollama API\|localhost:8080:18080:/:Jupyter\|localhost:8080:8080:/terminals/1:Jupyter Terminal` | keeps "Instance Portal": the tunnel manager (named tunnel) stops without it |
-| Env | `OLLAMA_MODEL=` (empty), `OLLAMA_MAX_LOADED_MODELS=3`, `OLLAMA_NUM_PARALLEL=4`, `OLLAMA_KEEP_ALIVE=-1`, `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, `LOADER_COMMIT`, `LOADER_SHA256` | 3 resident models: generator + judge + `bge-m3` (D1504, VRAM numbers there); 4 slots: the judge grades 4 calls in parallel (A40 plan, D1503 in-flight limits) and Ollama's default would be 1; `OLLAMA_HOST` stays unset (the image binds 127.0.0.1) |
+| Env | `OLLAMA_MODEL` **unset** (Vast refuses an empty value; the proof accepts unset or empty and fails on any model name), `OLLAMA_MAX_LOADED_MODELS=3`, `OLLAMA_NUM_PARALLEL=4`, `OLLAMA_KEEP_ALIVE=-1`, `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, `LOADER_COMMIT`, `LOADER_SHA256` | 3 resident models: generator + judge + `bge-m3` (D1504, VRAM numbers there); 4 slots: the judge grades 4 calls in parallel (A40 plan, D1503 in-flight limits) and Ollama's default would be 1; `OLLAMA_HOST` stays unset (the image binds 127.0.0.1) |
 | Tokens | none in the template; `WEB_PASSWORD` and `CF_TUNNEL_TOKEN` are **account** variables | a private template is usable by anyone with its URL (D1502) |
-| Disk / visibility | 100 GB / private | three generators + judge + `bge-m3` ≈ 77 GB |
+| Disk / visibility | **100 GB minimum** / private (the owner's template says 150 GB) | three generators + judge + `bge-m3` ≈ 77 GB. The controller's create request sets `disk: 100` (`DISK_GB` in `controller.py`, also the offer filter), and that value wins over the template's for every instance it creates |
 
 Template env values `LOADER_COMMIT` / `LOADER_SHA256` (the lead sends the exact line after the merge):
 
@@ -26,6 +26,44 @@ Template env values `LOADER_COMMIT` / `LOADER_SHA256` (the lead sends the exact 
 LOADER_COMMIT=<the merge commit of this PR, 40 hex>
 LOADER_SHA256=$(git show "$LOADER_COMMIT:infra/gpu/vast/onstart.sh" | sha256sum | cut -c1-64)
 ```
+
+## Controller commands (VM, owner)
+
+The controller CLI needs every runner.env value (`config_from_env` refuses to start without, for
+example, `PRUEFSTAND_DATA_ROOT`, which `runner-env-keys.sh --vast` adds as `/mnt/pruefstand` when it
+is missing). A bare `sudo -u pruefstand … controller_cli` has none of them. runner.env is parsed by
+systemd's `EnvironmentFile=` rules, as in the unit, and never by bash `source`, which would run any
+`$(…)` in a value (D1509). So each command runs as a transient unit with exactly the unit's user,
+env file, directory, umask and interpreter (a test checks they match the unit file). Paste this once
+per shell, then the commands:
+
+```bash
+gpu() {  # one controller_cli command as pruefstand, runner.env read by systemd like the unit
+  sudo systemd-run --quiet --collect --pipe --wait --uid=pruefstand --gid=pruefstand \
+    -p EnvironmentFile=/home/pruefstand/runner.env \
+    -p WorkingDirectory=/home/pruefstand/pruefstand-main -p UMask=0027 \
+    -E PYTHONPATH=/home/pruefstand/pruefstand-main/infra/gpu \
+    /home/pruefstand/pruefstand-main/.venv/bin/python -m vast.controller_cli "$@"
+}
+gpu status
+gpu keygen
+gpu request 1
+gpu proof
+```
+
+- `status`: exits 0 only while an instance is online.
+- `keygen`: prints the controller's public key, once, for the Vast account.
+- `request 1`: asks for block 1.
+- `proof`: the instance-1 proofs once the controller says READY.
+
+## No model before the first pull
+
+The template leaves `OLLAMA_MODEL` unset. The image's startup script was not available to confirm
+that an unset `OLLAMA_MODEL` pulls nothing, so the controller checks it instead. Right after the
+auth check and before its first `/api/pull`, `/api/tags` and `/api/ps` must both be empty. Any model
+there is the ready-check failure "unexpected model before the first pull (N listed)", and the
+instance is destroyed. What was listed is kept in `$PRUEFSTAND_DATA_ROOT/gpu/pre-pull.json`, as
+model names only, and `gpu proof` reports it as "no model before the first pull" (D1512).
 
 ## First-instance proofs (instance side; the VM-side script is A5)
 
