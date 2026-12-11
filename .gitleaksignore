@@ -1,2 +1,4 @@
 # Exact-fingerprint allowlist (gitleaks v8: commit:file:rule:line). A public SHA-256 of the tokenizer file under the key tokenizer_sha256 in an early version of the budget calibration fixture; not a credential.
 e99b8c8c54d911054db64a264be2d3df13d1e098:apps/rag-demo/tests/fixtures/budget_calibration.json:generic-api-key:5
+# T9.2 quickstart corpus: the public canary tokens CANARY-KM-/CANARY-VN- in canaries.public.json are synthetic test data (CLAUDE.md section 9), not credentials; one fingerprint, both findings are on line 1 of the same file.
+cfc670c1f31081186c5195853eec946ca76a3035:packages/pruefstand/src/pruefstand/examples/quickstart/corpus/canaries.public.json:generic-api-key:1

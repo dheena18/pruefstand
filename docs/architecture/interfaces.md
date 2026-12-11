@@ -171,6 +171,24 @@ allow-list), GPU placement is Ollama's and is checked by `health.sh` through `/a
 (`gemma3:12b`) for PR and nightly, no `datagen` mode, data root a plain directory on the VM disk
 (`infra_error` kind `data_root_unavailable` replaces `nas_unavailable`), cluster scripts copied over SSH to
 `$CLUSTER_DATA_ROOT/pruefstand-bin`.
+**ADR-0022 (2026-12-10, D1500–D1507) supersedes the cluster parts of ADR-0018/0019:** the one Ollama server runs on
+an on-demand Vast.ai instance (2 × RTX 3090), behind the image's Caddy (`Authorization: Bearer`, port 21434) and a
+Cloudflare tunnel; trusted VM callers keep `OLLAMA_GPU0_URL` = `OLLAMA_GPU1_URL` = `http://127.0.0.1:11434` (the
+controller's loopback forwarder adds the bearer), `llm-proxy` forwards to `https://$PRUEFSTAND_GPU_TUNNEL_HOST` and
+adds the bearer itself. Every call finishes in < 90 s, 95 s = stuck (D1503).
+
+```text
+GPU controller state file (ADR-0022 item 6, D1500; written by infra/gpu/vast controller, read by the orchestrator,
+workflows and the heartbeat)
+  path        $PRUEFSTAND_DATA_ROOT/gpu/controller.json (override: env PRUEFSTAND_GPU_STATE)
+  write       atomic: temporary file + rename in the same directory; readable by group pruefstand
+  body        exactly {"state": <state>, "updated_at": "<ISO-8601 UTC>"}
+              state in IDLE | CREATING | BOOTING | PULLING | READY | RUNNING | DRAINING | DESTROYING | BREAKER
+  refresh     updated_at at least every 5 min while the controller runs, in every state
+  online      only state READY or RUNNING with updated_at < 10 min old; missing, unreadable or stale = offline
+  never       hostnames, IPs, instance IDs or tokens (the public heartbeat derives gpu_online from it)
+```
+
 Round 11 (`round11-resolution.md` Y1–Y5, D211–D231) fixes the VM identity, ports, the `llm-proxy` reach method,
 the native Ollama API and the unattended-operation rules below. Round 12 (`round12-resolution.md` N2, N4, N6.4, N7;
 D252–D257, D267, D270, D274–D276, D280, D282) adds the `llm-proxy` option policy and `/health` counters, the

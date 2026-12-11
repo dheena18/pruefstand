@@ -1,0 +1,13 @@
+# Block 2, first gate (Vast plan §5 as corrected by the lead on 2026-12-10, D1523): J4 = the `main` baseline (a PR-tier
+# run of main's image + baseline promote --ref main) is the block's only GPU run. Gated Dependabot lock PRs get no GPU
+# run here (pruefstand/gate is not yet a required check; the next main run covers them). Rehearsed on the CPU stand-in
+# by rehearse.py (D1522). J4 runs through the orchestrator on the runner, so it waits for the PRs that need.
+block: 2
+title: first gate
+estimate_min: 54           # create 10 + J4 44; the 10 min idle before the destroy comes on top
+steps:
+  - name: standin-complete
+    run: [bash, infra/gpu/standin/standin.sh, status]
+    timeout_min: 2
+  - name: j4-main-baseline
+    needs: "#258 and #259 (orchestrator: llm-proxy per attempt, shared index) on the runner, then promote-poll"
