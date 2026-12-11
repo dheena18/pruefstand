@@ -92,11 +92,11 @@ def _gate_router(extra_steps: list[dict[str, Any]], **job_extra: Any) -> dict[st
     route = {
         "runs-on": "ubuntu-24.04",
         "environment": "gate-router",
-        "permissions": {"pull-requests": "read"},
+        "permissions": {"actions": "read", "pull-requests": "read"},
         "steps": [app, *extra_steps],
     }
     route.update(job_extra)
-    return _wf(on={"pull_request_target": None}, jobs={"route": route})
+    return _wf(on={"workflow_run": None}, jobs={"route": route})
 
 
 def test_gate_router_baseline_passes() -> None:
@@ -120,7 +120,7 @@ def test_gate_router_local_action_fails() -> None:
 
 def test_gate_router_job_level_uses_fails() -> None:
     doc = _wf(
-        on={"pull_request_target": None},
+        on={"workflow_run": None},
         jobs={"route": {"uses": f"org/repo/.github/workflows/x.yml@{SHA}"}},
     )
     assert _fails(_check(doc, "gate-router.yml"), "uses")

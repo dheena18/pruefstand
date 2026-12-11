@@ -290,7 +290,7 @@ The main changes:
    `min_clusters`; committed configs may not.
 2. **CI, executor, security (X2).** The orchestrator holds the GPU lock once per job (no re-entrant `flock`
    deadlock; T3.1a builds the three GPU scripts); `gate-router.yml` is the single, checkout-free
-   `pull_request_target` workflow so docs-only PRs never wait for the A40 runner; fork gating bound to the head SHA
+   `workflow_run` workflow (D1524) so docs-only PRs never wait for the A40 runner; fork gating bound to the head SHA
    recorded at dispatch time (R13 D288); images built from the PR head SHA; held-out registry unreachable from the candidate;
    whole backups encrypted; baseline files on the cluster disk with only `index.json` in git; pre-deploy leak
    probes; `uv.lock` committed to release PRs.
