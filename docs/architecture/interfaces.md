@@ -264,7 +264,8 @@ endpoints (VM .env / runner.env, D203)
   LLM_PROXY_URL   = http://llm-proxy:11500   the candidate's only LLM / embedding URL (D206, D242), resolved by
                     name on gate-net; set by the orchestrator; no extra_hosts / host-gateway entry anywhere
                     (dev stack from the host: http://127.0.0.1:21500)
-  LLM_PROXY_UPSTREAM = http://172.17.0.1:11434   llm-proxy's only upstream (the tunnel via proxy-egress)
+  LLM_PROXY_UPSTREAM = http://172.17.0.1:11434   llm-proxy's only upstream (the tunnel via proxy-egress); under
+                    ADR-0022 https://$PRUEFSTAND_GPU_TUNNEL_HOST with the bearer file LLM_PROXY_BEARER_FILE (D1510, D1514)
   Clients use only the native $URL/api/* endpoints (R11 D219); nothing outside infra/gpu/, infra/vm/ and
   infra/cluster/ knows about the tunnel.
 
@@ -298,7 +299,18 @@ Ollama request rules (every client: rag-demo, LLMClient, the T3.1b bench; R11 D2
 llm-proxy (trusted, T6.2a; module infra/gate-executor/llm-proxy/llm_proxy.py; D206, D242, D216, D220)
   a normal container (no network_mode: host) attached to gate-net and proxy-egress; listens on 0.0.0.0:11500
   inside the container (reached as http://llm-proxy:11500 from gate-net); forwards only to
-  LLM_PROXY_UPSTREAM = http://172.17.0.1:11434 over proxy-egress (D242; the one server, ADR-0018)
+  LLM_PROXY_UPSTREAM = http://172.17.0.1:11434 over proxy-egress (D242; the one server, ADR-0018); under ADR-0022
+  (D1510, D1514) compose sets https://${PRUEFSTAND_GPU_TUNNEL_HOST:-} and LLM_PROXY_BEARER_FILE =
+  /run/pruefstand-gpu/instance-secret.json (read-only bind of $PRUEFSTAND_DATA_ROOT/gpu/secret/, the controller's
+  per-instance bearer, re-read on every request; container user = pruefstand's uid/gid, never root):
+    - https needs a lowercase DNS name (no IP, port, path, query, userinfo) and the bearer file; http never carries one
+    - empty host, missing file or malformed bearer -> 503 {"error": "gpu offline"} (compose starts without a GPU)
+    - the bearer goes ONLY in the upstream Authorization header (never ?token=, never logged, never in a repr);
+      the candidate's own Authorization is never forwarded
+    - upstream 401/403 -> 502 {"error": "upstream refused the proxy's credential"} (counted in upstream_errors)
+    - upstream timeout 95 s (was 900 s; D1503); at most 3 POST /api/chat in flight, a 4th waits for a slot
+      (503 "busy: generator in-flight limit" if none frees within 95 s, so a candidate call can take up to
+      95 + 95 s; its client timeout must exceed 190 s); /api/embed is not limited
   allowed: POST /api/chat, POST /api/embed, GET /api/tags; only the run's catalogue generator + embedding tags
   (GET /api/tags is answered by the proxy from that allow-list, never forwarded, D1071; request bodies are read
   strictly: duplicate or case/NFKC-colliding keys, NaN/Infinity and top-level keys outside the route's exact

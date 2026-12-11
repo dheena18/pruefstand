@@ -3,7 +3,8 @@
 A trusted stdlib HTTP server in a normal container on ``gate-net`` + ``proxy-egress``. It listens on
 ``0.0.0.0:11500`` inside the container (reached as ``http://llm-proxy:11500``; no host port) and
 forwards only what :func:`llm_proxy_policy.decide` allows to ``LLM_PROXY_UPSTREAM`` (default
-``http://172.17.0.1:11434``, the tunnel to the one Ollama server). ``GET /health`` returns the
+``http://172.17.0.1:11434``; under ADR-0022 ``https://<tunnel host>`` with the per-instance bearer
+read from ``LLM_PROXY_BEARER_FILE``, see :mod:`llm_proxy_upstream`). ``GET /health`` returns the
 cumulative counters ``{"model_reloads", "upstream_errors", "requests"}`` (interfaces 1.5, N6.4).
 
 Environment: ``PRUEFSTAND_CANDIDATE_API_KEY`` (required, never logged), ``LLM_PROXY_POLICY`` (JSON
@@ -15,13 +16,11 @@ import json
 import logging
 import os
 import threading
-import urllib.error
-import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 from typing import ClassVar
-from urllib.parse import urlsplit
 
 from llm_proxy_policy import (
     Answer,
@@ -33,11 +32,14 @@ from llm_proxy_policy import (
     is_reload,
 )
 from llm_proxy_server import BoundedServer, health_only, request_read
+from llm_proxy_upstream import InFlight, Upstream, check_upstream, forward
+
+__all__ = ["Counters", "ProxyConfig", "check_upstream", "config_from_env", "forward", "serve"]
 
 DEFAULT_LISTEN = ("0.0.0.0", 11500)  # noqa: S104 - container-internal port on gate-net, no host port (D242)
 DEFAULT_UPSTREAM = "http://172.17.0.1:11434"
 MAX_BODY_BYTES = 4 * 1024 * 1024
-UPSTREAM_TIMEOUT_S = 900.0
+UPSTREAM_TIMEOUT_S = 95.0  # D1503: stuck cap inside the 100 s tunnel window
 CLIENT_TIMEOUT_S = 30.0  # socket timeout per client read (slowloris, D1072)
 REQUEST_DEADLINE_S = 60.0  # request line + headers + body, in total (D1075)
 RESERVE_DEADLINE_S = 2.0  # the same on a reserved /health slot (D1077)
@@ -84,6 +86,7 @@ class ProxyConfig:
     key: str
     policy: Mapping[str, ModelPolicy]
     upstream: str = DEFAULT_UPSTREAM
+    bearer_file: str | None = None  # https upstream only; read per request (D1510, D1514)
     max_body: int = MAX_BODY_BYTES
     timeout_s: float = UPSTREAM_TIMEOUT_S
     client_timeout_s: float = CLIENT_TIMEOUT_S
@@ -92,15 +95,6 @@ class ProxyConfig:
     reserve_deadline_s: float = RESERVE_DEADLINE_S
     trusted_peers: frozenset[str] = TRUSTED_PEERS
     per_peer_connections: int = PER_PEER_CONNECTIONS
-
-
-def check_upstream(url: str) -> str:
-    """Return ``url`` without a trailing slash; raise ``ValueError`` unless it is ``http://host:port``."""
-    parts = urlsplit(url)
-    if parts.scheme != "http" or not parts.hostname or parts.path not in ("", "/") or parts.query:
-        msg = "LLM_PROXY_UPSTREAM must be http://<host>:<port>"
-        raise ValueError(msg)
-    return url.rstrip("/")
 
 
 def policy_from_json(text: str) -> dict[str, ModelPolicy]:
@@ -120,8 +114,10 @@ def config_from_env(env: Mapping[str, str]) -> ProxyConfig:
         msg = "PRUEFSTAND_CANDIDATE_API_KEY is not set"
         raise ValueError(msg)
     policy = policy_from_json(env.get("LLM_PROXY_POLICY", ""))
-    upstream = check_upstream(env.get("LLM_PROXY_UPSTREAM", DEFAULT_UPSTREAM))
-    return ProxyConfig(key=key, policy=policy, upstream=upstream)
+    bearer_file = env.get("LLM_PROXY_BEARER_FILE") or None
+    up = check_upstream(env.get("LLM_PROXY_UPSTREAM", DEFAULT_UPSTREAM), bearer_file)
+    file = str(up.bearer_file) if up.bearer_file else None
+    return ProxyConfig(key=key, policy=policy, upstream=up.base or "", bearer_file=file)
 
 
 class ProxyHandler(BaseHTTPRequestHandler):
@@ -129,6 +125,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
     cfg: ClassVar[ProxyConfig]
     counters: ClassVar[Counters]
+    inflight: ClassVar[InFlight]
     protocol_version = "HTTP/1.1"
 
     server_version = "llm-proxy"
@@ -206,7 +203,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
     def _forward(self, fwd: Forward) -> None:
         self.counters.add(request=True)
-        status, payload = forward(self.cfg, fwd)
+        file = Path(self.cfg.bearer_file) if self.cfg.bearer_file else None
+        up = Upstream(self.cfg.upstream or None, file)
+        status, payload = self.inflight.call(up, fwd, self.cfg.timeout_s)
         if status >= 500:
             self.counters.add(upstream_error=True)
         elif is_reload(payload):
@@ -234,39 +233,13 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
 def make_handler(cfg: ProxyConfig, counters: Counters) -> type[ProxyHandler]:
     """A request handler class bound to ``cfg`` and ``counters``."""
-    attrs = {"cfg": cfg, "counters": counters, "timeout": cfg.client_timeout_s}  # D1072
+    attrs = {
+        "cfg": cfg,
+        "counters": counters,
+        "inflight": InFlight(),  # D1510: generator in-flight cap
+        "timeout": cfg.client_timeout_s,  # D1072
+    }
     return type("BoundProxyHandler", (ProxyHandler,), attrs)
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Never follow an upstream redirect (D1073)."""
-
-    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
-        """Refuse: the 3xx surfaces as ``HTTPError`` and becomes a 502."""
-        return
-
-
-# No environment proxies (HTTP_PROXY etc.), no redirects: only LLM_PROXY_UPSTREAM (D1073)
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-
-
-def forward(cfg: ProxyConfig, fwd: Forward) -> tuple[int, bytes]:
-    """Send ``fwd`` upstream; return ``(status, body)``, or ``(502, error)`` when unreachable."""
-    headers = {"Content-Type": "application/json"} if fwd.body is not None else {}
-    req = urllib.request.Request(  # noqa: S310 - scheme fixed to http by check_upstream
-        cfg.upstream + fwd.path, data=fwd.body, method=fwd.method, headers=headers
-    )
-    try:
-        with _OPENER.open(req, timeout=cfg.timeout_s) as resp:
-            return int(resp.status), bytes(resp.read())
-    except urllib.error.HTTPError as err:
-        if 300 <= err.code < 400:
-            LOG.warning("upstream redirect refused: %d", err.code)
-            return 502, json.dumps({"error": "upstream redirect refused"}).encode()
-        return int(err.code), bytes(err.read())
-    except (urllib.error.URLError, OSError) as err:
-        LOG.warning("upstream unreachable: %s", type(err).__name__)
-        return 502, json.dumps({"error": "upstream unreachable"}).encode()
 
 
 def serve(cfg: ProxyConfig, address: tuple[str, int] = DEFAULT_LISTEN) -> BoundedServer:
@@ -283,8 +256,16 @@ def serve(cfg: ProxyConfig, address: tuple[str, int] = DEFAULT_LISTEN) -> Bounde
     )
 
 
+def refuse_root(uid: int) -> None:
+    """Exit when running as root (the compose ``user`` comes from the environment)."""
+    if uid == 0:
+        msg = "llm-proxy refuses to run as root"
+        raise SystemExit(msg)
+
+
 def main() -> None:
     """Container entry point: config from the environment, serve on ``0.0.0.0:11500``."""
+    refuse_root(os.getuid())
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     server = serve(config_from_env(os.environ))
     LOG.info("llm-proxy listening on %s:%d", *DEFAULT_LISTEN)
