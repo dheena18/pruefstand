@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# runner-env-keys.sh [file] (D1267, D1281): append PRUEFSTAND_NONCE_KEY, PRUEFSTAND_CANDIDATE_API_KEY and
-# QDRANT_READ_ONLY_API_KEY to the runner's env file when they are missing; never prints a value, never changes
-# an existing line.
+# runner-env-keys.sh [--vast] [file] (D1267, D1281, D1507): append PRUEFSTAND_NONCE_KEY,
+# PRUEFSTAND_CANDIDATE_API_KEY and QDRANT_READ_ONLY_API_KEY to the runner's env file when they are missing;
+# never prints a value, never changes an existing line.
+# --vast (ADR-0022) also asks, with hidden prompts on the terminal, for each of VAST_API_KEY,
+# PRUEFSTAND_GPU_TUNNEL_HOST, VAST_TEMPLATE_ID, PRUEFSTAND_CF_API_TOKEN (Cloudflare Tunnel read only),
+# PRUEFSTAND_CF_ACCOUNT_ID, PRUEFSTAND_CF_TUNNEL_ID and PRUEFSTAND_ALERT_TOKEN that is missing (D1507,
+# D1514; the GPU bearer is per instance, written by the controller, never here); all answers are checked before anything is written (exit 2, file
+# unchanged, the value never shown). RUNNER_ENV_TTY overrides /dev/tty (tests only).
 # Owner, on the VM, as the file's owner (the script is read from stdin):
 #   sudo -u pruefstand bash -s -- /home/pruefstand/runner.env < infra/gate-executor/host/runner-env-keys.sh
+#   sudo -u pruefstand bash -s -- --vast /home/pruefstand/runner.env < infra/gate-executor/host/runner-env-keys.sh
 # Each value is `openssl rand -hex 32` (docs/ops/secrets.md), written straight from openssl into the file.
 # A missing file is created with mode 0600. Refused (exit 2, file unchanged): a symlink, a file owned by
 # another user or not writable, a mode other than 600, a line longer than 8192 bytes, a key present with an
@@ -14,11 +20,35 @@ set -euo pipefail
 set +x  # a trace would show the values
 export LC_ALL=C
 
+vast=0
+if [ "${1:-}" = --vast ]; then vast=1; shift; fi
 file="${1:-/home/pruefstand/runner.env}"
 # QDRANT_READ_ONLY_API_KEY: the executor Qdrant's read-only key (compose.executor.yml), the only Qdrant key the
 # candidate gets, as its QDRANT_API_KEY (D1098).
 keys=(PRUEFSTAND_NONCE_KEY PRUEFSTAND_CANDIDATE_API_KEY QDRANT_READ_ONLY_API_KEY)
 die() { echo "runner-env-keys: $1" >&2; exit 2; }
+# Entered by the owner (D1507); the shapes keep runner.env parsing trivial and catch paste errors.
+vast_keys=(VAST_API_KEY PRUEFSTAND_GPU_TUNNEL_HOST VAST_TEMPLATE_ID PRUEFSTAND_CF_API_TOKEN
+  PRUEFSTAND_CF_ACCOUNT_ID PRUEFSTAND_CF_TUNNEL_ID PRUEFSTAND_ALERT_TOKEN)
+HOST_RE='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
+bad_value() {  # $1 key, $2 value; prints why the value is refused (never the value), or nothing
+  case "$1" in
+    VAST_API_KEY) [[ "$2" =~ ^[A-Za-z0-9_-]{32,128}$ ]] || echo "not a Vast API key (32-128 of A-Z a-z 0-9 _ -)" ;;
+    PRUEFSTAND_CF_API_TOKEN) [[ "$2" =~ ^[A-Za-z0-9_-]{40,64}$ ]] || echo "not a Cloudflare API token (40-64 of A-Z a-z 0-9 _ -)" ;;
+    PRUEFSTAND_CF_ACCOUNT_ID) [[ "$2" =~ ^[0-9a-f]{32}$ ]] || echo "not a Cloudflare account id (32 lowercase hex)" ;;
+    PRUEFSTAND_CF_TUNNEL_ID)
+      [[ "$2" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || echo "not a tunnel id (lowercase UUID)" ;;
+    PRUEFSTAND_ALERT_TOKEN)
+      [[ "$2" =~ ^github_pat_[A-Za-z0-9_]{60,120}$ ]] || echo "not a fine-grained GitHub token (github_pat_...)" ;;
+    PRUEFSTAND_GPU_TUNNEL_HOST)
+      if ! [[ "$2" =~ $HOST_RE ]] || [ "${#2}" -gt 253 ]; then
+        echo "not a lowercase host name (no scheme, path, port or IP)"
+      elif [[ "$2" == *.trycloudflare.com ]]; then
+        echo "a quick-tunnel host is not the named tunnel (D1508)"
+      fi ;;
+    VAST_TEMPLATE_ID) [[ "$2" =~ ^[0-9a-f]{32}$ ]] || echo "not a template hash (32 lowercase hex)" ;;
+  esac
+}
 
 # --- quote scanner (same code in runner-env-names.sh and runner-env-keys.sh, checked by a test; the
 # scripts run from stdin, so they cannot source a shared file). Rules, as for a systemd EnvironmentFile:
@@ -123,12 +153,46 @@ state() {  # prints missing | empty | set for key $1 (names and blankness only),
   echo "$result"
 }
 
-for key in "${keys[@]}"; do
+checked=("${keys[@]}")
+[ "$vast" = 0 ] || checked+=("${vast_keys[@]}")
+for key in "${checked[@]}"; do
   found="$(state "$key")"
   case "$found" in
     toolong:*) die "line ${found#toolong:} is longer than $MAX_LINE bytes: refused" ;;
     empty) die "$key is present with an empty value: remove that line, then run again" ;;
   esac
+done
+append_line() {  # $1 = the complete NAME=value line; keeps the file ending in a newline
+  if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then
+    printf '\n' >> "$file"
+  fi
+  printf '%s\n' "$1" >> "$file"
+}
+declare -A entered=()
+if [ "$vast" = 1 ]; then
+  for key in "${vast_keys[@]}"; do
+    [ "$(state "$key")" = set ] && continue
+    if [ -z "${tty_open:-}" ]; then
+      { exec 3< "${RUNNER_ENV_TTY:-/dev/tty}"; } 2>/dev/null || die "--vast needs a terminal for the hidden prompts"
+      tty_open=1
+    fi
+    printf '%s (input hidden): ' "$key" >&2
+    IFS= read -rs -u 3 value || die "$key: no value entered"
+    printf '\n' >&2
+    why="$(bad_value "$key" "$value")"
+    [ -z "$why" ] || die "$key: $why: nothing written"
+    entered[$key]="$value"
+  done
+  value=""
+fi
+for key in "${vast_keys[@]}"; do
+  [ "$vast" = 1 ] || break
+  if [ -z "${entered[$key]+x}" ]; then
+    echo "$key: present, kept"
+    continue
+  fi
+  append_line "$key=${entered[$key]}"
+  echo "$key: added"
 done
 for key in "${keys[@]}"; do
   if [ "$(state "$key")" = set ]; then
