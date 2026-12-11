@@ -24,6 +24,7 @@ OWNER_PREFIXES: tuple[str, ...] = (
     "infra/cluster",
     "infra/gate-executor",
     "infra/gpu/pruefstand-cluster",
+    "infra/gpu/vast",  # ADR-0022: loader, instance watchdog and controller (D1508)
     "scripts/hooks",
     "scripts/lead",
 )
