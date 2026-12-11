@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from vast.controller_config import config_from_env
 
 KEYS = Path(__file__).resolve().parents[2] / "host" / "runner-env-keys.sh"
 GENERATED = ("PRUEFSTAND_NONCE_KEY", "PRUEFSTAND_CANDIDATE_API_KEY", "QDRANT_READ_ONLY_API_KEY")
@@ -165,3 +166,47 @@ def test_an_empty_vast_line_is_refused_like_the_generated_keys(tmp_path: Path) -
     assert done.returncode == 2
     assert "empty" in done.stderr
     assert path.read_text(encoding="utf-8") == "PRUEFSTAND_CF_TUNNEL_ID=\n"
+
+
+def _fresh(tmp_path: Path, text: str = "") -> Path:
+    path = tmp_path / "fresh.env"
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o600)
+    return path
+
+
+def test_vast_mode_adds_the_default_data_root_without_asking(tmp_path: Path) -> None:
+    env_file = _fresh(tmp_path)
+    done = run(env_file, answers(tmp_path, GOOD))
+    assert done.returncode == 0, done.stderr
+    assert entries(env_file)["PRUEFSTAND_DATA_ROOT"] == "/mnt/pruefstand"
+    assert "PRUEFSTAND_DATA_ROOT: added" in done.stdout
+    assert "PRUEFSTAND_DATA_ROOT (input hidden)" not in done.stderr  # never a prompt
+
+
+def test_an_existing_data_root_is_kept(tmp_path: Path, env_file: Path) -> None:
+    done = run(env_file, answers(tmp_path, GOOD))
+    assert entries(env_file)["PRUEFSTAND_DATA_ROOT"] == "/mnt/x"
+    assert "PRUEFSTAND_DATA_ROOT: present, kept" in done.stdout
+
+
+def test_an_empty_data_root_is_refused_in_vast_mode(tmp_path: Path) -> None:
+    env_file = _fresh(tmp_path, "PRUEFSTAND_DATA_ROOT=\n")
+    done = run(env_file, answers(tmp_path, GOOD))
+    assert done.returncode == 2
+    assert env_file.read_text(encoding="utf-8") == "PRUEFSTAND_DATA_ROOT=\n"
+
+
+def test_without_the_flag_no_data_root_is_added(tmp_path: Path) -> None:
+    env_file = _fresh(tmp_path)
+    assert run(env_file, answers(tmp_path, GOOD), vast=False).returncode == 0
+    assert "PRUEFSTAND_DATA_ROOT" not in entries(env_file)
+
+
+def test_the_written_file_is_enough_for_the_controller_config(tmp_path: Path) -> None:
+    # the controller CLI reads exactly these lines (systemd EnvironmentFile=, all values unquoted)
+    env_file = _fresh(tmp_path)
+    assert run(env_file, answers(tmp_path, GOOD)).returncode == 0
+    cfg = config_from_env(entries(env_file))
+    assert cfg.gpu_dir == Path("/mnt/pruefstand/gpu")
+    assert cfg.template_id == GOOD["VAST_TEMPLATE_ID"]
