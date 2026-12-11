@@ -44,7 +44,7 @@ class World:
         self.alerts: list[str] = []
         self.torn: list[int] = []
         self.restarts = 0
-        self.beat_ok = True
+        self.beat_status = 200
         self.bearer: str | None = None
         self.activity: float | None = None
         self.create_error: Exception | None = None
@@ -95,7 +95,7 @@ class World:
         return Deps(
             api=api, template_id=TEMPLATE, ready=self.ready,
             connectors=lambda _ip: self.verdicts.pop(0) if self.verdicts else Verdict.OK,
-            heartbeat=lambda _b: self.beat_ok, teardown=self._teardown,
+            heartbeat=lambda _b: self.beat_status, teardown=self._teardown,
             restart_ollama=lambda _ep: setattr(self, "restarts", self.restarts + 1),
             gpu_mem=lambda _ep: None, alert=self.alerts.append,
             set_bearer=lambda b: setattr(self, "bearer", b), last_activity=lambda: self.activity,

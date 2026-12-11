@@ -10,6 +10,7 @@ from vast.ready import (
     ReadyError,
     ServeSet,
     StoppingError,
+    TunnelHttpError,
     check_auth,
     check_digests,
     check_placement,
@@ -51,9 +52,9 @@ def test_auth_needs_the_bearer_to_pass_and_no_token_to_fail() -> None:
     authed = Ollama({("GET", "/api/version"): [(200, {"version": "0.13.0"})]})
     anon = Ollama({("GET", "/api/version"): [(401, None)]})
     check_auth(authed, anon)
-    with pytest.raises(ReadyError, match="without a token"):
+    with pytest.raises(ReadyError, match="ready:auth-anon: HTTP 200"):
         check_auth(authed, Ollama({("GET", "/api/version"): [(200, {"version": "x"})]}))
-    with pytest.raises(ReadyError, match="bearer"):
+    with pytest.raises(ReadyError, match="ready:auth: HTTP 401"):
         check_auth(Ollama({("GET", "/api/version"): [(401, None)]}), anon)
 
 
@@ -178,5 +179,42 @@ def test_an_unreadable_listing_is_not_taken_as_empty(path: str) -> None:
         ("GET", "/api/ps"): [(200, {})],
     }
     replies[("GET", path)] = [(502, None)]
-    with pytest.raises(ReadyError, match=path):
+    with pytest.raises(ReadyError, match="ready:pre-pull: HTTP 502"):
         models_present(Ollama(replies))
+
+
+@pytest.mark.parametrize(
+    ("replies", "stage", "status"),
+    [
+        ({("GET", "/api/version"): [(403, None)]}, "ready:auth", 403),
+        ({("GET", "/api/version"): [(530, None)]}, "ready:auth", 530),
+        ({("GET", "/api/version"): [(0, None)]}, "ready:auth", 0),
+    ],
+)
+def test_a_refused_bearer_is_a_tunnel_error_with_stage_and_status(
+    replies: dict[tuple[str, str], list[tuple[int, Any]]], stage: str, status: int
+) -> None:
+    anon = Ollama({("GET", "/api/version"): [(401, None)]})
+    with pytest.raises(TunnelHttpError) as err:
+        check_auth(Ollama(replies), anon)
+    assert (err.value.stage, err.value.status) == (stage, status)
+
+
+def test_an_unrefused_anonymous_call_is_a_tunnel_error() -> None:
+    authed = Ollama({("GET", "/api/version"): [(200, {})]})
+    with pytest.raises(TunnelHttpError) as err:
+        check_auth(authed, Ollama({("GET", "/api/version"): [(200, {})]}))
+    assert (err.value.stage, err.value.status) == ("ready:auth-anon", 200)
+
+
+def test_an_http_error_on_the_listing_or_preload_is_a_tunnel_error() -> None:
+    listing = Ollama({("GET", "/api/tags"): [(530, None)], ("GET", "/api/ps"): [(200, {})]})
+    with pytest.raises(TunnelHttpError) as err:
+        models_present(listing)
+    assert (err.value.stage, err.value.status) == ("ready:pre-pull", 530)
+    failing = Ollama(
+        {("POST", "/api/generate"): [(524, None)], ("POST", "/api/embed"): [(200, {})]}
+    )
+    with pytest.raises(TunnelHttpError) as err:
+        preload(failing, SERVE)
+    assert (err.value.stage, err.value.status) == ("ready:preload", 524)

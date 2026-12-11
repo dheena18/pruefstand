@@ -35,7 +35,7 @@ class Deps:
     template_id: str
     ready: Callable[[str], None]  # bearer -> raises ReadyError / JudgeDigestError
     connectors: Callable[[str], Verdict]  # public IP -> verdict
-    heartbeat: Callable[[str], bool]  # bearer -> GET /api/version ok
+    heartbeat: Callable[[str], int]  # bearer -> HTTP status of GET /api/version (0 = no answer)
     teardown: Callable[[int, Endpoints | None], bool]  # copy ollama.log, destroy, confirm gone
     restart_ollama: Callable[[Endpoints], None]
     gpu_mem: Callable[[Endpoints], None]

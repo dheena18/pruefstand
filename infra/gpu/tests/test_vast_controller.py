@@ -152,14 +152,3 @@ def test_job_failures_climb_the_ladder(world: World) -> None:
     ctl.tick(240)
     assert world.files.blacklist() == {11}
     assert st(ctl) is State.CREATING
-
-
-def test_three_missed_heartbeats_count_as_one_failure(world: World) -> None:
-    ctl = make_ctl(world)
-    world.files.request(1)
-    for t in (0, 60, 120):
-        ctl.tick(t)
-    world.beat_ok = False
-    for t in (180, 240, 300, 360, 420, 480, 540, 600, 660):
-        ctl.tick(t)
-    assert world.restarts == 1  # failures 1, 2 = retry; 3 = restart

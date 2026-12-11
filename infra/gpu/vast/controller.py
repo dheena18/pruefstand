@@ -5,7 +5,10 @@ creates an instance (per-instance ``WEB_PASSWORD`` via :func:`vast.instance_secr
 when the budget floor holds; CREATING/BOOTING wait for ``running``; PULLING runs the ready and
 rogue-connector checks; READY/RUNNING heartbeat, re-check connectors every 10 min, follow the
 job-failure ladder and the block guard (:mod:`vast.block_guard`) and tear down after ``idle_min``.
-A failed instance is destroyed, blacklisted and recreated for the same block; two failed recreates,
+Boot waits at most 25 min. A tunnel HTTP error (non-200 at the auth, pre-pull or preload stage, or 3
+failed heartbeats in a row) destroys the instance without blacklisting it or counting toward BREAKER
+(:mod:`vast.controller_end`). Any other failed instance is destroyed, blacklisted and recreated for
+the same block; two failed recreates,
 a digest STOP or a connector mismatch end in BREAKER. An instance is forgotten only once the API
 confirms it is gone; otherwise BREAKER retries the destroy every tick and creates nothing.
 """
@@ -15,21 +18,22 @@ from vast.block_guard import BlockGuard
 from vast.budget import BudgetError, Queue, check_floor
 from vast.connectors import ConnectorGuard, Verdict
 from vast.controller_deps import Deps
+from vast.controller_end import Lifecycle
 from vast.controller_files import Files, Instance
 from vast.controller_state import State
 from vast.health import Action, Ladder
-from vast.instance_secret import create_instance, delete_secret, read_bearer
+from vast.instance_secret import create_instance, read_bearer
 from vast.offers import offer_query, rank_offers
-from vast.ready import DigestMismatchError, ReadyError, StoppingError
+from vast.ready import DigestMismatchError, ReadyError, StoppingError, TunnelHttpError
 from vast.vast_api import VastApiError
 
-BOOT_TIMEOUT_S = 15 * 60
+BOOT_TIMEOUT_S = 25 * 60  # owner, block 1: 15 min was too short for a healthy host
 CONNECTOR_EVERY_S = 10 * 60
 HEARTBEAT_FAILURES = 3
 DISK_GB = 100
 
 
-class Controller:
+class Controller(Lifecycle):
     """One instance at most; one block at a time."""
 
     def __init__(self, deps: Deps, queue: Queue, files: Files) -> None:
@@ -46,9 +50,6 @@ class Controller:
         self.ladder = Ladder()
         self.guard = ConnectorGuard()
         self.lock_warned: int | None = None
-
-    def _go(self, state: State, now: float) -> None:
-        self.state, self.since = state, now
 
     def tick(self, now: float) -> None:
         """Advance one step at monotonic time ``now``."""
@@ -126,6 +127,9 @@ class Controller:
             self.d.ready(self.bearer)
         except StoppingError:  # the service stops: shutdown() destroys; not a host failure
             return
+        except TunnelHttpError as err:  # the route, not the host: never blacklisted (D1512)
+            self._tunnel_stop(err.stage, err.status, now)
+            return
         except DigestMismatchError as err:
             self._breaker(str(err), now)
             return
@@ -194,21 +198,16 @@ class Controller:
             self.d.alert(sanitize(f"block {self.inst.block}: {res.alert}"))
         return True
 
-    def _stop_block(self, reason: str, now: float) -> None:
-        """Destroy now; the block stays not done and nothing is recreated (owner decides)."""
-        assert self.inst is not None  # noqa: S101
-        block = self.inst.block
-        self.d.alert(sanitize(f"STOP block {block}: {reason}; destroying, block NOT done"))
-        if self._destroy(now):
-            self._go(State.IDLE, now)
-
     def _health(self, now: float) -> bool:
         assert self.inst is not None  # noqa: S101
         assert self.bearer is not None  # noqa: S101
         failures = self.f.take_job_failures()
-        self.beats_failed = 0 if self.d.heartbeat(self.bearer) else self.beats_failed + 1
-        if self.beats_failed >= HEARTBEAT_FAILURES:
-            self.beats_failed, failures = 0, failures + 1
+        status = self.d.heartbeat(self.bearer)
+        self.beats_failed = 0 if status == 200 else self.beats_failed + 1
+        if self.beats_failed >= HEARTBEAT_FAILURES:  # the tunnel route fails, not a job
+            self.beats_failed = 0
+            self._tunnel_stop("heartbeat", status, now)
+            return False
         for _ in range(failures):
             action = self.ladder.on_failure()
             if action is Action.RESTART_OLLAMA and (
@@ -219,39 +218,6 @@ class Controller:
                 self._fail("health ladder: recreate", now)
                 return False
         return True
-
-    def _destroy(self, now: float) -> bool:
-        """Destroy; forget instance and secret only once gone, else BREAKER (retried per tick)."""
-        assert self.inst is not None  # noqa: S101
-        retrying = self.state is State.BREAKER
-        self._go(State.DESTROYING, now)
-        self.d.set_bearer(None)
-        gone = self.d.teardown(self.inst.instance_id, self.d.api.endpoints(self.inst.instance_id))
-        if not gone:
-            if not retrying:
-                self.d.alert(
-                    f"BREAKER: destroy of block {self.inst.block} NOT confirmed by the Vast API;"
-                    " retried every tick, nothing is created: check the console now"
-                )
-            self._go(State.BREAKER, now)
-            return False
-        delete_secret(self.f.secret)  # the bearer goes only with the confirmed instance
-        self.f.clear_instance()
-        self.inst, self.bearer = None, None
-        return True
-
-    def _retry_destroy(self, now: float) -> None:
-        if self.inst is not None and self._destroy(now):
-            self.d.alert("destroy confirmed; BREAKER stays until the owner resets the controller")
-            self._go(State.BREAKER, now)
-
-    def _finish(self, now: float) -> None:
-        assert self.inst is not None  # noqa: S101
-        block = self.inst.block
-        self.f.mark_done(block)
-        if self._destroy(now):
-            self._go(State.IDLE, now)
-            self.d.alert(f"block {block} done; instance destroyed")
 
     def _fail(self, reason: str, now: float) -> None:
         assert self.inst is not None  # noqa: S101
@@ -271,29 +237,3 @@ class Controller:
         self.d.alert(f"recreate for active block {block}: gpu.lock not probed (mid-block)")
         self._go(State.IDLE, now)
         self._create(block, now)
-
-    def shutdown(self, now: float) -> None:
-        """Service stop: destroy a running instance (it is paid) and end IDLE."""
-        if self.inst is not None:
-            self.d.alert(f"controller stopping: destroying the instance of block {self.inst.block}")
-            self._destroy(now)  # unconfirmed: instance.json stays for resume() to retry
-        if self.inst is None:
-            self._go(State.IDLE, now)
-
-    def resume(self, now: float) -> None:
-        """At start: an instance recorded by an earlier run is destroyed (its state is unknown).
-
-        If the destroy is not confirmed the controller starts in BREAKER and retries every tick.
-        """
-        recorded = self.f.load_instance()
-        if recorded is not None:
-            self.inst = recorded
-            self.d.alert(f"found the instance of block {recorded.block} from an earlier run")
-            self.shutdown(now)
-
-    def _breaker(self, reason: str, now: float) -> None:
-        assert self.inst is not None  # noqa: S101
-        self.d.alert(sanitize(f"STOP: {reason}"))
-        self.f.add_blacklist(self.inst.machine_id)
-        self._destroy(now)
-        self._go(State.BREAKER, now)

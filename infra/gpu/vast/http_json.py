@@ -3,6 +3,10 @@
 ``Transport(method, path, body) -> (status, parsed JSON or None)``. The bearer goes only into the
 ``Authorization`` header; redirects are never followed; a network failure is status 0. Nothing here
 logs or raises with the URL's host, the header or the body.
+
+Every request carries ``User-Agent: pruefstand-controller/<VERSION>`` (the opener's default too):
+Cloudflare's Browser Integrity Check answers urllib's own ``Python-urllib/3.x`` with a 403 at the
+edge, which failed instance 1 of block 1 (D1512).
 """
 
 import json
@@ -12,6 +16,8 @@ from collections.abc import Callable
 
 Transport = Callable[[str, str, object], tuple[int, object]]
 TIMEOUT_S = 30.0
+VERSION = "1.0.0"  # the controller's agent version: the only place it is set
+USER_AGENT = f"pruefstand-controller/{VERSION}"
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -21,6 +27,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 # no environment proxies (HTTP_PROXY etc.), no redirects
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+OPENER.addheaders = [("User-agent", USER_AGENT)]  # replaces urllib's Python-urllib/3.x
 
 
 def _parse(raw: bytes) -> object:
@@ -49,6 +56,7 @@ def https_transport(
         if bearer is not None:
             headers["Authorization"] = f"Bearer {bearer}"
         headers |= extra_headers or {}
+        headers["User-Agent"] = USER_AGENT  # last: no caller replaces it
         data = None
         if body is not None:
             data = json.dumps(body).encode()

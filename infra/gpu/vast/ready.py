@@ -18,6 +18,11 @@ from typing import Any
 import gpu_catalogue as cat
 from vast.http_json import Transport
 
+STAGE_AUTH = "ready:auth"
+STAGE_AUTH_ANON = "ready:auth-anon"
+STAGE_PRE_PULL = "ready:pre-pull"
+STAGE_PRELOAD = "ready:preload"
+
 
 class ReadyError(RuntimeError):
     """The instance is not ready; the ladder decides what happens next."""
@@ -29,6 +34,18 @@ class StoppingError(ReadyError):
 
 def _never() -> bool:
     return False
+
+
+class TunnelHttpError(ReadyError):
+    """An HTTP or auth error on the tunnel route: stop, never blacklist the host (D1512).
+
+    Carries only ``stage`` and ``status`` (0 = no answer), never a host or a body.
+    """
+
+    def __init__(self, stage: str, status: int) -> None:
+        """``stage`` e.g. ``ready:auth``; ``status`` the HTTP code."""
+        super().__init__(f"{stage}: HTTP {status}")
+        self.stage, self.status = stage, status
 
 
 class DigestMismatchError(ReadyError):
@@ -74,12 +91,10 @@ def check_auth(authed: Transport, anon: Transport) -> None:
     """The bearer opens ``/api/version``; a request without a token is refused."""
     status, _ = authed("GET", "/api/version", None)
     if status != 200:
-        msg = f"/api/version with the bearer: HTTP {status}"
-        raise ReadyError(msg)
+        raise TunnelHttpError(STAGE_AUTH, status)
     status, _ = anon("GET", "/api/version", None)
     if status not in (401, 403):
-        msg = f"/api/version without a token: HTTP {status}, expected 401"
-        raise ReadyError(msg)
+        raise TunnelHttpError(STAGE_AUTH_ANON, status)
 
 
 _SAFE_NAME = re.compile(r"[A-Za-z0-9._:/@+-]{1,200}")
@@ -88,8 +103,10 @@ UNPRINTABLE = "<unprintable name>"
 
 def _names(authed: Transport, path: str) -> list[str]:
     status, body = authed("GET", path, None)
-    if status != 200 or not isinstance(body, dict):
-        msg = f"{path} unreadable before the first pull: HTTP {status}"
+    if status != 200:
+        raise TunnelHttpError(STAGE_PRE_PULL, status)
+    if not isinstance(body, dict):
+        msg = f"{path} unreadable before the first pull"
         raise ReadyError(msg)
     models = body.get("models") or []
     names = (
@@ -168,8 +185,7 @@ def preload(authed: Transport, serve: ServeSet) -> None:
             body["input"] = ["."]
         status, _ = authed("POST", path, body)
         if status != 200:
-            msg = f"preload of {tag}: HTTP {status}"
-            raise ReadyError(msg)
+            raise TunnelHttpError(STAGE_PRELOAD, status)
 
 
 def check_placement(authed: Transport, serve: ServeSet) -> None:
