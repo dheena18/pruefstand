@@ -96,6 +96,21 @@ Run on the VM `pruefstand-exec` as the owner login user from a checkout of the m
   (checked before the model loads). The first start needs egress to huggingface.co to fetch the weights; afterwards set
   `RERANK_OFFLINE=1` (`HF_HUB_OFFLINE`). The recorded image digest is the final pin of what runs.
 
+## CPU stand-in and block rehearsal (B1, D1522)
+
+Before an on-demand instance is paid for (ADR-0022), each block is rehearsed on the VM CPU:
+
+- `make standin-up` starts one Ollama container (`standin/standin.sh`, image pinned in `standin/standin.yaml`) on
+  `127.0.0.1:21434`, never 11434. It runs as your user, unprivileged, with its models in `~/.cache/pruefstand-standin`.
+  It pulls three small models by digest (generator `qwen3:0.6b`, judge `gemma3:1b`, embedder `bge-m3`) and copies them
+  to every catalogue tag of `models.yaml` and to the sentinel `pruefstand-standin:cpu`.
+- `make rehearse BLOCK=<n>` (`rehearse.py`, under `pruefstand-lock`) refuses any server that is not the loopback
+  stand-in. Then it runs `standin/blocks/block<n>.yaml` step by step with `OLLAMA_GPU0_URL`/`OLLAMA_GPU1_URL` set to
+  it. Steps whose inputs are not merged yet (`needs`) are listed as skipped. Output goes to `.cache/rehearse/block<n>/`.
+- What it proves: the commands, configs, model names, options, JSON handling and outputs. It does not measure quality,
+  timing or VRAM, and it does not test the controller (A5) or the instance proofs.
+- `make standin-down` (`PURGE=1` also removes the models).
+
 ## Tests
 
 `uv run pytest infra/gpu/tests infra/cluster/tests` (offline). Script tests put stub `ssh`, `curl`, `df`, `pgrep` on a

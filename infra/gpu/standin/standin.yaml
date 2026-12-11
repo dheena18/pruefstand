@@ -1,0 +1,11 @@
+# CPU stand-in for the on-demand GPU (B1, D1522): one Ollama server on the VM CPU that answers to every catalogue
+# tag of models.yaml with a tiny model of the same role, so a block can be rehearsed before money is spent. It tests
+# plumbing (names, options, JSON, timeouts, outputs), never quality, timing or VRAM. Read by standin_plan.py.
+image: ollama/ollama:0.40.18@sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec
+port: 21434            # 11434 + PORT_OFFSET 10000 (D214); never 11434, the executor's model port
+sentinel: pruefstand-standin:cpu   # only the stand-in lists it; rehearse.py refuses any server without it
+stand_ins:             # role -> tiny model, pinned by registry manifest digest (read 2026-12-10)
+  generator: {tag: "qwen3:0.6b", digest: 7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435}
+  judge: {tag: "gemma3:1b", digest: 97558784bdc9175075a72655bf360b15da17df6b3b9e5182af9f8c0c8e58ba7c}
+  # the real embedder (1.2 GB, fine on CPU): same 1024 dimensions as every catalogue embed entry
+  embed: {tag: bge-m3, digest: 7907646426070047a77226ac3e684fbbe8410524f7b4a74d02837e43f2146bab}
