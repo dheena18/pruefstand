@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from gate_orchestrator.dispatch_flow import Deps, load_maintainers, run_dispatch
+from gate_orchestrator.gpu_state import AWAITING_GPU, GpuState
 from gate_orchestrator.jobs import AWAITING_IMAGE, FORK_MOVED, load_gated_paths
 from gate_orchestrator.models import Dispatch, Job
 from gate_orchestrator.state import load_processed
@@ -49,7 +50,13 @@ class Reader:
 IMAGE_OK = {"context": "pruefstand/image", "state": "success", "description": "sha256:" + "b" * 64}
 
 
-def _deps(tmp: Path, reader: Reader, gate_runs: list[Job]) -> tuple[Deps, SpyPoster]:
+ONLINE = GpuState(online=True, detail="gpu online (READY)")
+OFFLINE = GpuState(online=False, detail="gpu offline (controller IDLE)")
+
+
+def _deps(
+    tmp: Path, reader: Reader, gate_runs: list[Job], gpu: GpuState = ONLINE
+) -> tuple[Deps, SpyPoster]:
     poster = SpyPoster()
 
     def run_gate(job: Job) -> str:
@@ -64,6 +71,7 @@ def _deps(tmp: Path, reader: Reader, gate_runs: list[Job]) -> tuple[Deps, SpyPos
         gated_paths=load_gated_paths(),
         maintainers=frozenset({"dheena18"}),
         now=lambda: NOW,
+        gpu=lambda: gpu,
     )
     return deps, poster
 
@@ -140,3 +148,21 @@ def test_a_fork_mirrored_at_its_head_is_gated(tmp_path: Path) -> None:
     deps, _ = _deps(tmp_path, reader, runs)
     run_dispatch(_dispatch(), deps)
     assert [j.sha for j in runs] == [HEAD]
+
+
+def test_a_gated_pr_stays_pending_while_the_gpu_is_offline(tmp_path: Path) -> None:
+    runs: list[Job] = []
+    reader = Reader(["apps/rag-demo/src/rag_demo/api.py"], statuses_list=[IMAGE_OK])
+    deps, poster = _deps(tmp_path, reader, runs, gpu=OFFLINE)  # D1521
+    assert run_dispatch(_dispatch(), deps) == 0
+    assert runs == []
+    assert poster.calls == [("post_status", HEAD, "pending", AWAITING_GPU, "pruefstand/gate")]
+    (entry,) = load_processed(deps.processed)
+    assert entry.result == "pending"
+    assert entry.dispatch_run_id == 99
+
+
+def test_an_offline_gpu_does_not_touch_a_pr_without_gated_paths(tmp_path: Path) -> None:
+    deps, poster = _deps(tmp_path, Reader(["docs/index.md"]), [], gpu=OFFLINE)
+    assert run_dispatch(_dispatch(), deps) == 0
+    assert poster.calls == []

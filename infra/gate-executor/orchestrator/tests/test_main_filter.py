@@ -124,8 +124,14 @@ def _poll(tmp: Path, reader: _Reader, baseline: str | None, result: str) -> tupl
     def run(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
         return 0, ""
 
+    gpu = tmp / "controller.json"  # D1521: an online controller, fresh at the poll's clock
+    gpu.write_text('{"state": "READY", "updated_at": "2026-12-10T11:59:00+00:00"}', "utf-8")
     deps = PollDeps(
-        env={"PRUEFSTAND_HOME": str(tmp / "home"), "PRUEFSTAND_MAIN_DIR": str(REPO)},
+        env={
+            "PRUEFSTAND_HOME": str(tmp / "home"),
+            "PRUEFSTAND_MAIN_DIR": str(REPO),
+            "PRUEFSTAND_GPU_STATE": str(gpu),
+        },
         reader=reader,
         run=run,
         run_job=run_job,
@@ -187,3 +193,31 @@ def test_write_baseline_sha_refuses_a_non_sha(tmp_path: Path) -> None:
 def test_a_garbled_baseline_sha_means_run(tmp_path: Path) -> None:
     _, jobs = _poll(tmp_path, _Reader(["docs/x.md"]), "not-a-sha", "promoted r1 to main")
     assert jobs == 1
+
+
+def test_an_offline_gpu_postpones_the_main_run_without_recording_the_head(tmp_path: Path) -> None:
+    gpu = tmp_path / "controller.json"  # D1521: no controller state = gpu offline
+    state = tmp_path / "home" / "state"
+    state.mkdir(parents=True)
+    (state / "last_prune").write_text("2026-12\n", encoding="utf-8")
+    jobs: list[str] = []
+
+    def run_job(attempt: object, health: Path) -> str:
+        jobs.append("x")
+        return "promoted r1 to main"
+
+    deps = PollDeps(
+        env={
+            "PRUEFSTAND_HOME": str(tmp_path / "home"),
+            "PRUEFSTAND_MAIN_DIR": str(REPO),
+            "PRUEFSTAND_GPU_STATE": str(gpu),
+        },
+        reader=_Reader(["uv.lock"]),
+        run=lambda argv, env: (0, ""),
+        run_job=run_job,
+        now=lambda: datetime(2026, 12, 10, 12, 0, tzinfo=UTC),
+    )
+    lines = run_poll(deps, tmp_path / "work")
+    assert jobs == []
+    assert "main bbbbbbb: gpu offline (no controller state); retried next poll" in lines
+    assert not (state / "promote_main_sha").exists()

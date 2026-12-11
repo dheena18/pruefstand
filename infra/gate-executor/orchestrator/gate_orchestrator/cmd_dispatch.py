@@ -16,6 +16,7 @@ from gate_orchestrator.dispatch_flow import IMAGE_CONTEXT, Deps, load_maintainer
 from gate_orchestrator.gate_job import Attempt, run_gate_job
 from gate_orchestrator.gate_run import digest_from_status
 from gate_orchestrator.github_read import PUBLIC_REPO, PublicRepo, status_of
+from gate_orchestrator.gpu_state import read_gpu_state, state_path
 from gate_orchestrator.jobs import load_gated_paths
 from gate_orchestrator.models import Dispatch, Job
 from gate_orchestrator.post_run import subprocess_runner
@@ -64,6 +65,7 @@ def dispatch(args: argparse.Namespace) -> int:
         gated_paths=load_gated_paths(),
         maintainers=load_maintainers(),
         now=lambda: datetime.now(UTC),
+        gpu=lambda: read_gpu_state(state_path(env), datetime.now(UTC)),
     )
     try:
         return run_dispatch(
