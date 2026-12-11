@@ -32,7 +32,7 @@ from typing import Any, NoReturn
 import yaml
 
 DEFAULT = Path(__file__).resolve().parent / "models.yaml"
-TAG_RE = re.compile(r"^[a-z0-9._:/-]+$")
+TAG_RE = re.compile(r"^[A-Za-z0-9._:/-]+$")  # hf.co quant names are upper case (D1506)
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 OPTION_KEYS = frozenset({"num_ctx", "num_predict", "temperature", "seed", "top_p"})
 ORDER = {"generator": 0, "embed": 1, "judge": 2}

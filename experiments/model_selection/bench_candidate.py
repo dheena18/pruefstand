@@ -65,8 +65,13 @@ def tag_set(models: list[dict[str, Any]]) -> set[str]:
 
 
 def vram_row(client: OllamaClient, tag: str, disk: int, before: dict[str, int]) -> Row:
-    """VRAM figures: wrapper ``status`` after (and delta to before), ``/api/ps``, overhead."""
+    """VRAM figures: wrapper ``status`` after (and delta to before), ``/api/ps``, overhead.
+
+    A rehearsal (``PRUEFSTAND_REHEARSAL=1``, no GPU) gets only the explicit no-VRAM marker.
+    """
     after = vram.snapshot()
+    if vram.REHEARSAL_NO_VRAM in after:
+        return {vram.REHEARSAL_NO_VRAM: 1, "disk_gib": round(disk / GIB, 3)}
     ps = runs.ps_entry(client, tag)
     if not ps.get("size_vram"):
         msg = f"/api/ps has no resident entry with size_vram for {tag}; the model was unloaded"

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from gpu_repo import Repo, make_repo
 from gpu_world import GpuWorld
+from vast_world import World
 from vm_testkit import Stubs
 
 
@@ -24,3 +25,9 @@ def gpu(tmp_path: Path, stubs: Stubs) -> GpuWorld:
 def repo(tmp_path: Path, stubs: Stubs) -> Repo:
     """A clean temp git checkout (local bare origin) with the installer and deploy scripts."""
     return make_repo(tmp_path, stubs)
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> World:
+    """A scripted Vast account for the controller tests (``vast_world.World``)."""
+    return World(tmp_path)

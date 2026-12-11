@@ -1,0 +1,30 @@
+# Block 1, bring-up (Vast plan §5, owner approval 2026-12-10): rehearsed on the CPU stand-in by rehearse.py (D1522).
+# Not rehearsable here: instance create, the proofs (auth, port 11434 closed, 524 measurement, watchdog, digests),
+# the controller (A5), timing and VRAM. A `needs` step waits for the named PR or input and is reported as skipped.
+block: 1
+title: bring-up
+estimate_min: 160          # 80 without the T4.7b parts; the owner has no built v1 dataset, so they are in
+steps:
+  - name: standin-complete
+    run: [bash, infra/gpu/standin/standin.sh, status]
+    timeout_min: 2
+  - name: bakeoff-q8-reference        # the current standard generator, the bake-off's reference
+    run: [uv, run, python, -m, model_selection.bench_candidate, --candidate, "qwen3.8:27b-q8_0",
+          --phases, "quality,json", --out-dir, "{out}/bench"]
+    env: {PYTHONPATH: experiments}
+    produces: ["bench/*.csv"]
+    timeout_min: 30
+  - name: bakeoff-hf-candidates
+    needs: "#299 (A1: the hf.co bake-off candidates in models.yaml)"
+  - name: judge-json
+    run: [uv, run, python, -m, model_selection.bench_candidate, --candidate, "gemma3:12b",
+          --phases, json, --out-dir, "{out}/bench"]
+    env: {PYTHONPATH: experiments}
+    produces: ["bench/*.csv"]
+    timeout_min: 20
+  - name: shared-index
+    needs: "#259 (T6.2a: check or build the shared bge-m3 index)"
+  - name: t47b-review
+    needs: "a v1 dataset build (T4.7b: make review-model BUILD=<build>)"
+  - name: t47b-closed-book
+    needs: "a v1 dataset build (T4.7b: scripts/closed_book.py --dataset <copy of the build>)"

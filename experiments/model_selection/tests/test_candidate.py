@@ -9,6 +9,7 @@ import pytest
 from model_selection import bench_candidate as cand
 from model_selection import owner_sheet, vram
 from model_selection.bench_cases import load_cases
+from model_selection.client import OllamaClient
 
 REPO = Path(__file__).resolve().parents[3]
 RESULTS = REPO / "experiments" / "model_selection" / "results"
@@ -122,3 +123,14 @@ def test_eviction_of_a_day_set_model_is_detected() -> None:
     why = cand.eviction(before, {"gemma3:12b", "qwen3:4b"}, "qwen3:4b")
     assert why is not None
     assert "qwen3.8:27b-q8_0" in why
+
+
+def test_a_rehearsal_vram_row_says_no_vram_and_calls_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the CPU stand-in has no GPU: the row is explicit, /api/ps is not asked (no size_vram there)
+    monkeypatch.setenv("PRUEFSTAND_REHEARSAL", "1")
+    client = OllamaClient(base_url="http://127.0.0.1:9")  # never called
+    before = vram.snapshot()
+    row = cand.vram_row(client, "gemma3:12b", 8 * vram.GIB, before)
+    assert row == {vram.REHEARSAL_NO_VRAM: 1, "disk_gib": 8.0}

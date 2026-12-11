@@ -18,10 +18,16 @@ from gate_orchestrator.cmd_nightly import public_reader
 from gate_orchestrator.dispatch_flow import IMAGE_CONTEXT
 from gate_orchestrator.gate_job import run_gate_job
 from gate_orchestrator.gate_run import Runner, digest_from_status
-from gate_orchestrator.github_read import status_of
+from gate_orchestrator.github_read import GitHubReadError, status_of
+from gate_orchestrator.jobs import load_gated_paths
+from gate_orchestrator.main_filter import (
+    MainDiffReader,
+    read_baseline_sha,
+    skip_reason,
+    write_baseline_sha,
+)
 from gate_orchestrator.models import Job
 from gate_orchestrator.nightly import promotable_nightly, prune_due
-from gate_orchestrator.nightly_flow import MainReader
 from gate_orchestrator.promote import interpret_promote_exit, promotion_commands
 from gate_orchestrator.promote_poll import (
     PRUNE_ARGV,
@@ -68,7 +74,7 @@ class PollDeps:
     """Everything one poll talks to (the CLI builds the real ones; tests script them)."""
 
     env: dict[str, str]
-    reader: MainReader
+    reader: MainDiffReader
     run: Runner
     run_job: Callable[[MainPromotion, Path], str]  # run_gate_job(attempt, health_sh=...)
     now: Callable[[], datetime]
@@ -78,6 +84,11 @@ class PollDeps:
 def _main(deps: PollDeps, state: Path, work: Path) -> None:
     head = deps.reader.branch_head("main")
     if head is None or head == read_text(state / "promote_main_sha"):
+        return
+    reason = _skip(deps.reader, read_baseline_sha(state / "main_baseline_sha"), head)
+    if reason is not None:  # D1520: no gated change since the promoted main
+        deps.log.lines.append(f"main {head[:7]}: {reason}")
+        (state / "promote_main_sha").write_text(head + "\n", encoding="utf-8")
         return
     digest = digest_from_status(status_of(deps.reader.statuses(head), IMAGE_CONTEXT))
     if digest is None:
@@ -98,6 +109,19 @@ def _main(deps: PollDeps, state: Path, work: Path) -> None:
     deps.log.lines.append(f"main {head[:7]}: {result}")
     if result.startswith(FINAL_MAIN):  # busy, maintenance or an infra error: retry next poll
         (state / "promote_main_sha").write_text(head + "\n", encoding="utf-8")
+    if result.startswith("promoted"):  # the baseline the filter compares against (D1520)
+        write_baseline_sha(state / "main_baseline_sha", head)
+
+
+def _skip(reader: MainDiffReader, base: str | None, head: str) -> str | None:
+    """:func:`skip_reason` for ``base...head``; a failed compare read means "run" (fail closed)."""
+    if base is None:
+        return None
+    try:
+        files = reader.compare_files(base, head)
+    except GitHubReadError:
+        files = None
+    return skip_reason(base, files, load_gated_paths())
 
 
 def _nightly(deps: PollDeps, home: Path, state: Path) -> None:
