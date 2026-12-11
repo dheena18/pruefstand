@@ -99,6 +99,79 @@ models:
     tokenizer:
       source: hf:Qwen/Qwen3-4B/tokenizer.json
       sha256: aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4
+  # Vast bake-off candidates (ADR-0022, D1506): plain GGUF quants of Qwen/Qwen3.8-27B for 2 x RTX 3090, pulled by
+  # Ollama from huggingface.co. digest = sha256 of the manifest hf.co serves to Ollama (/api/tags reports it),
+  # disk_bytes = config + layers (incl. the vision projector), both read on 2026-12-10 from repo revisions
+  # unsloth 4af51b3542f775b0a8e4b310bfb3f17e01c306c9 and bartowski 87410e7b9a5c21e6ca70c0c9cc5237de909fe621.
+  # UD-Q4_K_M = default, UD-Q5_K_M = alternative, bartowski Q4_K_M = second publisher (its manifest has no
+  # template layer: Ollama takes the GGUF chat template, which the bake-off checks). capabilities: verify with
+  # /api/show on the first instance. Never an uncensored, abliterated, merged or fine-tuned repo.
+  - id: ollama/hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M
+    engine: ollama
+    tag: hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M
+    digest: 92e2e5fef6a530927ce105d1733940fe74be465eeca95c44c3267f7c917c35e3
+    quantization: Q4_K_M
+    family: qwen
+    ollama_family: qwen35
+    role: generator
+    server: gpu0
+    standard: false
+    think: false
+    capabilities: [completion, tools, thinking, vision]
+    license: Apache-2.0
+    provisional: true
+    disk_bytes: 17495407282
+    keep_alive: 24h
+    kv_bytes_per_token: 34816
+    options: {num_ctx: 8192, num_predict: 512, temperature: 0.0, seed: 42, top_p: 1.0}
+    option_bounds: {temperature: [0.0, 1.0], top_p: [0.0, 1.0], num_predict: [1, 512]}
+    tokenizer:
+      source: hf:Qwen/Qwen3.8-27B@37561816e66b5b9153b1b64c10968c18c1e6f4a0/tokenizer.json
+      sha256: 0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3
+  - id: ollama/hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q5_K_M
+    engine: ollama
+    tag: hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q5_K_M
+    digest: 1e97679fe3c99284d046267642235fff61cd46a14eb7a41a48e27bd5c5f6ca62
+    quantization: Q5_K_M
+    family: qwen
+    ollama_family: qwen35
+    role: generator
+    server: gpu0
+    standard: false
+    think: false
+    capabilities: [completion, tools, thinking, vision]
+    license: Apache-2.0
+    provisional: true
+    disk_bytes: 20802026162
+    keep_alive: 24h
+    kv_bytes_per_token: 34816
+    options: {num_ctx: 8192, num_predict: 512, temperature: 0.0, seed: 42, top_p: 1.0}
+    option_bounds: {temperature: [0.0, 1.0], top_p: [0.0, 1.0], num_predict: [1, 512]}
+    tokenizer:
+      source: hf:Qwen/Qwen3.8-27B@37561816e66b5b9153b1b64c10968c18c1e6f4a0/tokenizer.json
+      sha256: 0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3
+  - id: ollama/hf.co/bartowski/Qwen3.8-27B-GGUF:Q4_K_M
+    engine: ollama
+    tag: hf.co/bartowski/Qwen3.8-27B-GGUF:Q4_K_M
+    digest: 76c1fd6cf3a23622de0040383af32f0449032529db83315df346fb041d1d7107
+    quantization: Q4_K_M
+    family: qwen
+    ollama_family: qwen35
+    role: generator
+    server: gpu0
+    standard: false
+    think: false
+    capabilities: [completion, tools, thinking, vision]
+    license: Apache-2.0
+    provisional: true
+    disk_bytes: 18370007457
+    keep_alive: 24h
+    kv_bytes_per_token: 34816
+    options: {num_ctx: 8192, num_predict: 512, temperature: 0.0, seed: 42, top_p: 1.0}
+    option_bounds: {temperature: [0.0, 1.0], top_p: [0.0, 1.0], num_predict: [1, 512]}
+    tokenizer:
+      source: hf:Qwen/Qwen3.8-27B@37561816e66b5b9153b1b64c10968c18c1e6f4a0/tokenizer.json
+      sha256: 0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3
   - id: ollama/jeffh/intfloat-multilingual-e5-large-instruct:f16
     engine: ollama
     tag: jeffh/intfloat-multilingual-e5-large-instruct:f16
