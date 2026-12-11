@@ -22,6 +22,9 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 CANDIDATE_PORT = 8000
 CANDIDATE_CONFIG = "/app/configs/rag.gpu.yaml"
 SHARED_COLLECTION = "chunks_active"
+# D1523 (owner, 2026-12-10): PR runs and the `main` baseline run the 150-case judged subset (D199,
+# D655). It enters the eval fingerprint: with two sizes no PR would find its baseline.
+PR_JUDGED_SUBSET = True
 QDRANT_URL = "http://qdrant:6333"
 Runner = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str]]
 
@@ -80,7 +83,7 @@ def run_config(main_config: Path, out: Path, target_url: str) -> Path:
 
 
 def pruefstand_run_argv(config: Path, runs: Path, *, judged_subset: bool) -> list[str]:
-    """``pruefstand run --tier pr`` (the PR budget rule may add ``--judged-subset``, D199)."""
+    """``pruefstand run --tier pr``; ``--judged-subset`` for the frozen PR size (D199, D1523)."""
     argv = ["pruefstand", "run", "--config", str(config), "--tier", "pr", "--out", str(runs)]
     return [*argv, "--judged-subset"] if judged_subset else argv
 

@@ -15,6 +15,7 @@ from gate_orchestrator.candidate import candidate_argv
 from gate_orchestrator.gate_run import (
     CANDIDATE_PORT,
     DIGEST,
+    PR_JUDGED_SUBSET,
     Runner,
     candidate_env,
     docker_run_env,
@@ -49,7 +50,7 @@ class Attempt:
     main_config: Path
     work: Path
     env: Mapping[str, str] = field(default_factory=dict)
-    judged_subset: bool = False
+    judged_subset: bool = PR_JUDGED_SUBSET
     result: str = "error"
 
     def _must(self, argv: list[str], what: str) -> str:
