@@ -74,6 +74,8 @@ def test_encrypted_bundle_round_trip_and_keep(tmp_path: Path) -> None:
     root = tmp_path / "root"
     (root / "baselines" / "fp").mkdir(parents=True)
     (root / "baselines" / "fp" / "index.json").write_text("{}", encoding="utf-8")
+    (root / "gpu" / "secret").mkdir(parents=True)
+    (root / "gpu" / "secret" / "instance-secret.json").write_text("{}", encoding="utf-8")
     for day in ("2026-01-01", "2026-01-02", "2026-01-03"):
         (root / "backups" / day).mkdir(parents=True)
     repo = str(_repo(tmp_path))
@@ -99,6 +101,7 @@ def test_encrypted_bundle_round_trip_and_keep(tmp_path: Path) -> None:
         names = tar.getnames()
     assert "pruefstand-gate.bundle" in names
     assert "baselines/fp/index.json" in names
+    assert not [n for n in names if n.startswith("gpu")]  # D1513: no instance secret in the bundle
 
 
 def test_dry_run_prints_one_encrypting_pipeline_and_writes_nothing(tmp_path: Path) -> None:
