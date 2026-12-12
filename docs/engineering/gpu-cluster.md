@@ -1,4 +1,12 @@
-# GPU cluster (2 × NVIDIA A40) and the executor VM
+# GPUs (on-demand 2 × RTX 3090, ADR-0022) and the executor VM
+
+> **2026-12-10: the A40 cluster is gone.** GPU work now runs on on-demand Vast.ai instances with 2 × RTX 3090 that
+> are created per block and destroyed afterwards (ADR-0022, D1500–D1507).
+> The section **On-demand GPUs** below is the current guide. §0–§7 describe the retired cluster: they are kept
+> because their decisions are referenced, but their numbers (VRAM, timings, budgets) and cluster commands no longer
+> apply, and their removal is tracked by ADR-0022's follow-ups. Still current: the GPU lock and `MAINTENANCE`
+> rows of §8, and §9's VM storage (data root and backups; not the cluster disk).
+
 
 **This file is the single source of truth for GPU placement, VRAM, serving (Ollama), model families,
 cluster/VM storage, the cluster ↔ VM bridge and time budgets.** SPEC §6.2, `deployment.md` and the task
@@ -10,6 +18,70 @@ operation); round-12 changes from `round12-resolution.md` (N1, N2, N4, N7) and `
 no per-GPU server and no datagen server. **ADR-0019 (2026-10-31): models on the cluster's own disk
 (`OLLAMA_MODELS=<models-dir>`), one judge (`gemma3:12b`) for PR and nightly, no local datagen model, data
 root a plain directory on the VM disk.** What the owner already set up is recorded in `docs/ops/setup-log.md`.
+
+## On-demand GPUs (current; ADR-0022)
+
+The decisions are in ADR-0022 and its decision files D1500–D1507. This guide links them into one workflow, without
+restating them.
+
+**Data on rented hosts (D1513).**
+- The instances may process **synthetic** private docs, canaries and held-out data, never real data.
+- They are reached only as provider `ollama`.
+- They are contained four ways:
+  - a dedicated Cloudflare tunnel used only for them;
+  - a `WEB_PASSWORD` the controller generates per instance;
+  - a rogue-connector check against the Cloudflare API;
+  - rotation of the tunnel and canary tokens.
+
+### Where things run
+
+| Part | Where | Notes |
+| --- | --- | --- |
+| Ollama + Caddy + `cloudflared` | the instance (disposable; template `pruefstand-gpu`, on-start loader, ADR-0022 items 1–4) | one Ollama server for both cards; only Caddy's port, protected by the per-instance bearer (D1513), is reachable through the dedicated tunnel; everything on the instance is lost on destroy |
+| Controller | VM, systemd service (`infra/gpu/vast/`, A5) | creates (with a fresh per-instance `WEB_PASSWORD`), readies, health-checks (incl. the rogue-connector check) and destroys the instance; writes the state file `$PRUEFSTAND_DATA_ROOT/gpu/controller.json` (ADR-0022 item 6); alerts in the private issue "GPU controller" |
+| Trusted callers (judge, bench, index) | VM | unchanged `OLLAMA_GPU0_URL` / `OLLAMA_GPU1_URL` = `http://127.0.0.1:11434`, now the controller's loopback forwarder (adds the bearer); the SSH tunnel `pruefstand-tunnel` is retired |
+| `llm-proxy` (candidate path) | VM, `gate-net` + `proxy-egress` | HTTPS upstream through the tunnel hostname with the bearer added by the proxy (A4); the candidate never sees the token |
+| Executor (runner, orchestrator, lock, state, data root) | VM, unchanged | reads the state file: an offline GPU is a normal state (D1521) |
+| CPU stand-in | VM, your user (`make standin-up`, D1522) | rehearses a block before an instance is paid for |
+
+### A block, start to finish
+
+1. **Approve.** The owner approves the block and its budget. Blocks 1–2 are approved; block 3 waits for the measured rates (D1523).
+2. **Rehearse** on the CPU stand-in: `make standin-up`, then `make rehearse BLOCK=<n>` (D1522). Fix every `failed` step before going on. Each `skipped` step names the PR or input it waits for.
+3. **Queue.** The block's jobs go into the controller queue (A5).
+4. **Create and ready.** The controller creates the instance only above the EUR 3.00 budget floor. Jobs are released only after the ready checks (ADR-0022 item 5). The state file goes `CREATING → BOOTING → PULLING → READY`.
+5. **Run.**
+   - **Order: queue → wait for `READY` → then lock.** Start a manual block command (`pruefstand-lock …`, for example `experiments/noise/execute.py`) only once `$PRUEFSTAND_DATA_ROOT/gpu/controller.json` reads `READY` or `RUNNING`; `execute.py` refuses any other state. The controller probes `gpu.lock` right before it creates the instance and stays `IDLE` while the lock is held, so a command that took the lock first and then waited for the GPU would block its own instance. Holding the lock is harmless only for a command that never waits for the GPU, like the rehearsal of step 2.
+   - Executor jobs run as before under `/var/lib/pruefstand/gpu.lock`, with the state at `RUNNING`. They read the state before they take the lock (D1521), so they never hold it while the GPU is offline.
+   - While the state is anything else, executor jobs degrade as D1521 describes (table below), and nothing fails.
+6. **Drain and destroy.** After 10 min with no work, the controller copies `ollama.log` and the outputs to the VM, destroys the instance (never "stop") and confirms it is gone. The state returns to `IDLE`.
+7. **Record.** The lead records the block in the instance log below.
+
+| While the GPU is offline (D1521) | Effect |
+| --- | --- |
+| gated PR dispatch | `pending` "gated: awaiting GPU (gpu offline); dispatch again when it is online"; dispatch again once `READY` |
+| `baseline-promote` (`main`) | the head is not recorded and is retried at the next poll (only heads with a gated change run at all, D1520) |
+| nightly | `skipped: nightly disabled` (nightlies are unfunded) or `skipped: gpu offline`; job `success` |
+| heartbeat / `executor-health` | `gpu_online` silences the model-endpoint fields; a **stale** state file (a dead controller) raises `executor-down` |
+| `check-host.sh` | row `gpu`; the `tunnel` rows read `skipped: gpu offline` |
+
+### Budget, sizes and time limits
+
+- **Budget.** About 13 instance-hours (780 min) in all. The block contents and minutes are in D1523: block 1 is 155 min, block 2 is J4 = the `main` baseline, block 3 is not pre-approved. Every number is a 3090 estimate until the bake-off measures it.
+- **PR run size.** The 150-case judged subset, about 44 min, frozen by D1523 before the first baseline. It is part of the eval fingerprint, so a change means a new decision and a re-baseline.
+- **Per call** (ADR-0022 item 9, D1503): plan against 100 s, keep every call under 90 s with `num_predict` caps and in-flight limits, and treat 95 s as stuck.
+- **Models.**
+  - `models.yaml`, with the `hf.co` bake-off candidates (D1506). The bake-off freezes one generator in its own decision file.
+  - The judge stays `gemma3:12b` at its catalogue digest. A different pulled digest stops all judged work (ADR-0022 item 5).
+  - The A40 VRAM and disk budgets of §3 and §9 do not apply to 24 GiB cards and are re-measured.
+- **Not funded now:** nightlies (D1521) and the release baselines `release-b0..b2` (deferred, D1523).
+
+### Instance log
+
+One row per instance, written by the lead after each block. Never put a hostname, IP, instance ID, token or domain here.
+
+| Date | Block | Minutes billed | Cost (EUR) | Jobs done | Outcome / incidents |
+| --- | --- | --- | --- | --- | --- |
 
 ## 0. Facts and feasibility results
 

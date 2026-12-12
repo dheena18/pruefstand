@@ -25,6 +25,12 @@ command of yours that needs the cluster goes through the sudo wrapper** (T3.1a, 
 fine) and must set every value of `cluster.env`; `status.sh` and `health.sh` report a missing or non-executable one as a
 WARN row `start-script`.
 
+> **On-demand GPUs (2026-12-10, ADR-0022).** The A40 cluster is gone: GPU work runs on Vast.ai instances that the
+> controller creates per block and destroys afterwards (`docs/engineering/gpu-cluster.md`, section "On-demand GPUs").
+> Everything below about `cairo-s101lp`, the cluster key, `pruefstand-cluster`, `pruefstand-tunnel`, §2a and the
+> cluster rows of §1 and §2 is historical until ADR-0022's follow-ups remove it. The current steps are §0b, §2 step 0
+> and §3.
+
 | Variable (VM `.env`) | Value |
 | --- | --- |
 | lock dir (fixed, not a variable) | `/var/lib/pruefstand/` (mode 2770, group `pruefstand`): `gpu.lock` (0660), `MAINTENANCE` |
@@ -155,6 +161,45 @@ half). Re-run those steps only to rebuild the VM.
    image); the executor mounts it read-only with `HF_HUB_OFFLINE=1`.
 8. Branches `baselines` (protected) and `executor-state` created; first `baseline-promote.yml` run.
 
+### 0b. On-demand GPU setup (owner, once; ADR-0022)
+
+Each step is done **only after its PR has merged**. The lead then sends the exact command, together with the review
+verdict and the full head SHA it covers. Nothing here goes into the repo, the template or a log: the token and the
+hostname live only in the Vast account, Cloudflare and `runner.env`; the per-instance credential lives only in the
+data root while its instance exists (D1513).
+
+1. Vast API key for the controller, with the smallest permission file (`misc`, `user_read`, `instance_read`,
+   `instance_write`).
+2. Vast **account** env var `CF_TUNNEL_TOKEN` only, the token of the dedicated tunnel (step 3). Never put it in the
+   template: a private template is usable by anyone with its URL. Delete any account-level `WEB_PASSWORD`. The
+   controller generates a fresh one for every instance, passes it as instance env and keeps it only in
+   `$PRUEFSTAND_DATA_ROOT/gpu/secret/instance-secret.json` until the destroy (D1513).
+3. Cloudflare:
+   - a **dedicated** tunnel used only for the Vast GPU instances, with a public hostname whose service is
+     `http://localhost:21434`, no Access;
+   - a **read-only** API token (Account › Cloudflare Tunnel › Read), for the controller's rogue-connector check
+     (one connector, `origin_ip` = the instance's public IP; D1513).
+4. `runner.env`: `infra/gate-executor/host/runner-env-keys.sh --vast` (A3, #304) asks with hidden prompts for each
+   missing value; never type them into a shell history. There is no bearer token here (it is per instance, D1513):
+   - `VAST_API_KEY` (step 1);
+   - `VAST_TEMPLATE_ID` (step 5);
+   - `PRUEFSTAND_GPU_TUNNEL_HOST`, the tunnel hostname;
+   - `PRUEFSTAND_CF_API_TOKEN`, the read-only Cloudflare token;
+   - `PRUEFSTAND_CF_ACCOUNT_ID`, the Cloudflare account ID;
+   - `PRUEFSTAND_CF_TUNNEL_ID`, the tunnel ID;
+   - `PRUEFSTAND_ALERT_TOKEN`, the controller's alert token.
+
+   Rotate the tunnel token at once after a suspicious or blacklisted host; at the end of the project rotate the
+   tunnel token and the canary tokens (D1513).
+5. Template `pruefstand-gpu` from the values in ADR-0022 item 1, with the loader's `LOADER_COMMIT` and
+   `LOADER_SHA256` (A2).
+6. The controller service on the VM (A5). From then on, `$PRUEFSTAND_DATA_ROOT/gpu/controller.json` exists.
+7. The private workflows (`gate-executor.yml`, `baseline-promote.yml`, `nightly.yml`, `backup.yml`): follow
+   `infra/gate-executor/workflows/README.md`, "Installing in the private repo". This is safe before step 6, because
+   a missing state file means "gpu offline" (D1521). Leave `PRUEFSTAND_NIGHTLY` unset: nightlies are unfunded.
+8. Before the first instance: `make standin-up` and `make rehearse BLOCK=1` with no `failed` step (D1522). The first
+   instance is supervised and starts on the lead's signal.
+
 ## 1. Moving parts
 
 | Part | Where | Health signal |
@@ -186,6 +231,15 @@ says `maintenance: true`, e.g. a model swap, A13-M4), issue `nightly skipped` (n
 Non-gated PRs are not affected: `gate-router.yml` posts their status on a hosted
 runner.
 
+0. **GPU offline, or a real outage?** (On-demand GPUs, D1521.) An offline GPU is the normal state between blocks.
+   - The heartbeat's `gpu_online` and `gpu_state` and the `gpu` row of `infra/gate-executor/host/check-host.sh` say
+     which it is. While the GPU is offline, PRs wait at "gated: awaiting GPU", the `main` poll retries, nightlies
+     report `skipped: …`, and the model-endpoint health fields raise no alert. None of that is an outage.
+   - `executor-down` with "gpu controller state is stale" means the controller stopped writing its state file:
+     [root] check and restart the controller's systemd unit (A5) and read its journal. If the controller shows
+     `BREAKER`, it gave up after repeated failures and alerted in the private issue "GPU controller": read that
+     issue before you clear it.
+   - Anything else continues with step 1. Ignore the tunnel and cluster parts of steps 1–3: there is no cluster.
 1. [owner] On the VM: `systemctl status pruefstand-runner pruefstand-tunnel`;
    `journalctl -u pruefstand-runner -n 200` (both are system units).
 2. `sudo fuser -v /var/lib/pruefstand/gpu.lock` (who holds the lock?); `df -h /home/pruefstand`;
@@ -329,6 +383,22 @@ Every step that loads, unloads or pulls models runs under the GPU lock: `pruefst
 The PR's eval fingerprint has no `main` baseline yet (dataset release, judge or metric version bump, a
 new Ollama model digest, D103). In the browser (or the GitHub mobile app) run `baseline-promote.yml` in
 `dheena18/pruefstand-gate`, wait for it to finish, then dispatch `gate-executor.yml` with `pr = N` again.
+
+On-demand GPUs add three conditions:
+- **The GPU must be online.** `baseline-promote` only runs `main` while the controller state is `READY`/`RUNNING`.
+  Otherwise it logs "gpu offline …; retried next poll" (D1521). The first baseline is J4 of block 2 (D1523).
+- **Only changed heads run.** `baseline-promote` runs a new `main` head only when a gated path, `pruefstand.yaml`,
+  `packages/pruefstand/**`, `build-images.yml` or `data/sources.yaml` changed since the last promoted run. Otherwise
+  it logs "no gated change since <sha7>; main baseline kept" (D1520).
+- **Out-of-repo fingerprint changes need a manual re-baseline.** Some inputs of the fingerprint change outside the
+  repository, so no `main` head shows them:
+  - `PRUEFSTAND_CORPUS_VERSION` in `runner.env`;
+  - a sync of the orchestrator that changes the run arguments, such as the PR run size (D1523).
+
+  After such a change, [pruefstand] `rm -f /home/pruefstand/pruefstand/state/main_baseline_sha`. Then run
+  `baseline-promote.yml`: with no recorded baseline SHA, the next `main` head runs and becomes the new baseline.
+
+The PR run size is frozen at the 150-case judged subset (D1523); changing it starts a new fingerprint.
 
 ## 3a. Main FAILs against the previous main after an accepted metric drop (owner only)
 
