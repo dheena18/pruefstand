@@ -111,7 +111,8 @@ def counted_status(status: GateStatus) -> GateStatus:
     return GateStatus.WARN if status is GateStatus.UNSUPPORTED_CONFIG else status
 
 
-def _check_tier(decision: Decision, spec: MutationSpec) -> None:
+def check_tier(decision: Decision, spec: MutationSpec) -> None:
+    """Refuse a decision in a tier ``spec`` does not declare (X3.10; M14, M15, M20 also nightly)."""
     allowed = {spec.tier} | ({"nightly"} if spec.id in ALSO_NIGHTLY else set())
     if decision.tier not in allowed:
         msg = (
@@ -152,7 +153,7 @@ def summarise(
         if spec is None:
             msg = f"{decision.entry}: not an entry of benchmarks/mutations/index.yaml"
             raise ConfigError(msg)
-        _check_tier(decision, spec)
+        check_tier(decision, spec)
         status = counted_status(decision.status)
         outcomes = [
             *_outcomes(spec, should_detect),
