@@ -22,8 +22,8 @@ include:
 services:
   qdrant:
     <<: *service-defaults
-    # Qdrant v1.20.0 (decisions.md "Pinned versions"); update tag and digest together.
-    image: qdrant/qdrant:v1.20.0@sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2
+    # Qdrant v1.20.2 (decisions.md "Pinned versions"); update tag and digest together.
+    image: qdrant/qdrant:v1.20.2@sha256:d277592721d2e3b73f9b797b53cf05e6a5bb2134f6d13fdbda4ca51782afbcac
     profiles: [core, live, gpu]
     ports:
       - "127.0.0.1:${QDRANT_HTTP_PORT:-6333}:6333"
@@ -77,7 +77,7 @@ services:
   # revision, license MIT); infra/models/live-models.yaml holds the pin and the SHA-256 of its weights.
   embed:
     <<: *service-defaults
-    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10@sha256:f0a4bb206b9d4877746b5b9f638e138fe683eeb9787c14d541a12c993b562d86
     profiles: [live]
     command: >-
       --model-id intfloat/multilingual-e5-small
