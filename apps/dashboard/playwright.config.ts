@@ -26,6 +26,7 @@ const ignoreFor = (set: "populated" | "empty") => [
   "**/basepath.spec.ts",
   "**/try.spec.ts", // real demo stack: playwright.try.config.ts, scripts/demo/try_e2e.sh
   "**/offline-probe.spec.ts",
+  "**/smoke.deployed.spec.ts", // a deployed site: playwright.deployed.config.ts (docs.yml post-deploy-smoke)
   `**/*.${set === "populated" ? "empty" : "populated"}.spec.ts`,
 ];
 

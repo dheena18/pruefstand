@@ -12,3 +12,4 @@ pnpm-lock.yaml
 src/styles/tokens.css
 playwright-report
 test-results
+test-results-deployed
