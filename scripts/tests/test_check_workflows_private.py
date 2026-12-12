@@ -21,12 +21,12 @@ def _fails(name: str, old: str, new: str, needle: str) -> None:
 
 
 def test_committed_private_workflows_pass() -> None:
-    assert check_private_dir(DIR) == (4, [])
+    assert check_private_dir(DIR) == (5, [])
 
 
 def test_main_ok_and_missing_dir(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main([str(DIR)]) == 0
-    assert "ok: 4 private workflows checked" in capsys.readouterr().out
+    assert "ok: 5 private workflows checked" in capsys.readouterr().out
     assert main([str(tmp_path / "nope")]) == 2
 
 

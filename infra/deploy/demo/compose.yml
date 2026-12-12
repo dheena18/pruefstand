@@ -11,7 +11,7 @@
 # 4 vCPU / 7 GB (ADR-0012 allows 4 vCPU / 8 GB). The e2e run is its own project with its own backing services, again
 # 4 vCPU / 7 GB; both together are 8 vCPU / 14 GB (see D1309). The DEMO_* and TRUSTED_PROXY_HOPS
 # variables are passed through from the calling shell only when set (an empty value would fail the settings parse).
-# T8.5 adds the cloudflared service and the nightly deploy. No secrets here.
+# T8.5 adds the cloudflared service (profile `tunnel`) and the nightly deploy. No secrets here.
 
 name: pruefstand-demo
 
@@ -160,6 +160,8 @@ services:
   rag-demo:
     <<: *rag-demo
     profiles: [demo]
+    # /run/demo holds the kill-switch flag `disabled` (demo-nightly.yml mode disable/enable, T8.5 S6, UI13-11)
+    tmpfs: [/tmp, "/run/demo:uid=10001,mode=0700,size=64k"]
     environment:
       <<: *rag-demo-env
       TRUSTED_PROXY_HOPS: "1"
@@ -193,14 +195,52 @@ services:
     ports:
       - "127.0.0.1:${E2E_PORT:-8091}:8000"
 
+  # Public ingress (T8.5 S5, Y7.5, P2.2): the only demo container with internet, on demo-net (fixed address, so the
+  # firewall can name it) and on the external egress network demo-egress (T0.7 setup-proxy-net.sh; DOCKER-USER drops
+  # demo-egress -> RFC 1918). No host port: the tunnel dials out, Cloudflare routes https://demo.<domain> to
+  # http://rag-demo:8000 (configured in the Cloudflare dashboard). Profile `tunnel` (never part of `demo`, so the
+  # pre-deploy leak probes start exactly the demo profile). The token is interpolated from the compose --env-file
+  # the private demo-nightly.yml passes (the VM-only demo.env of the service user); empty here.
+  cloudflared:
+    <<: *service-defaults
+    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
+    profiles: [tunnel]
+    # The token is read from a file, never from the environment, so `docker inspect` does not show it (D1401).
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:2000", "run",
+              "--token-file", "/run/secrets/tunnel_token"]
+    secrets: [tunnel_token]
+    networks:
+      demo-net:
+        ipv4_address: ${DEMO_TUNNEL_ADDRESS:-10.232.0.2}
+      demo-egress: {}
+    cap_drop: [ALL]
+    read_only: true
+    mem_limit: 256m
+    cpus: 0.25
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
 networks:
   demo-net:
     internal: true
     ipam:
       config:
         - subnet: ${DEMO_NET_SUBNET:-10.232.0.0/24}
+  # External egress network of the tunnel only (T0.7 creates it with subnet 10.233.0.0/24).
+  demo-egress:
+    external: true
   # Test instance only (profile e2e): a plain bridge so that 127.0.0.1:${E2E_PORT} can be published.
   e2e-edge: {}
+
+# The tunnel token file on the VM (mode 0400, owned by uid 65532, the image's nonroot user); the path comes from
+# CLOUDFLARE_TUNNEL_TOKEN_FILE. Unset (any other profile, CI) it is /dev/null and cloudflared refuses to start.
+secrets:
+  tunnel_token:
+    file: ${CLOUDFLARE_TUNNEL_TOKEN_FILE:-/dev/null}
 
 volumes:
   qdrant_data:

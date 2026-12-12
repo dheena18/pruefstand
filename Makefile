@@ -8,7 +8,7 @@ SHELL := /bin/bash
 # One root list for pytest `pythonpath` and mypy `mypy_path` (R9 X4.2); same order as CLAUDE.md §3.
 IMPORT_ROOTS := packages/pruefstand/src apps/rag-demo/src packages/pruefstand/tests apps/rag-demo/tests \
     scripts data experiments tools action infra/gpu benchmarks infra/vm infra/cluster \
-    infra/gate-executor/orchestrator infra/gate-executor/llm-proxy
+    infra/gate-executor/orchestrator infra/gate-executor/llm-proxy infra/gate-executor/demo
 EXISTING_ROOTS := $(foreach r,$(IMPORT_ROOTS),$(wildcard $(r)))
 
 export LITELLM_LOCAL_MODEL_COST_MAP := True
