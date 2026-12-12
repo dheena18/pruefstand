@@ -36,6 +36,7 @@ class Deps:
     ready: Callable[[str], None]  # bearer -> raises ReadyError / JudgeDigestError
     connectors: Callable[[str], Verdict]  # public IP -> verdict
     heartbeat: Callable[[str], int]  # bearer -> HTTP status of GET /api/version (0 = no answer)
+    pause: Callable[[float], bool]  # stop-aware wait in seconds; True = the service stops
     teardown: Callable[[int, Endpoints | None], bool]  # copy ollama.log, destroy, confirm gone
     restart_ollama: Callable[[Endpoints], None]
     gpu_mem: Callable[[Endpoints], None]
