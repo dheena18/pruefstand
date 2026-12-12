@@ -86,15 +86,15 @@ def test_the_demo_profile_fits_the_adr_budget_and_the_e2e_project_is_its_own() -
     steady = {n: s for n, s in _services("demo").items() if n != "index"}  # index is a one-shot
     cpus = sum(_cpus(s) for s in steady.values())
     mem = sum(_gb(s["mem_limit"]) for s in steady.values())
-    assert (cpus, mem) == (4.0, 7.0)  # ADR-0012: 4 vCPU / 8 GB
+    assert (cpus, mem) == (4.0, 7.5)  # ADR-0012: 4 vCPU / 8 GB
     e2e = {n: s for n, s in _services("e2e").items() if n != "index"}
     assert (
         sum(_cpus(s) for s in e2e.values()),
         sum(_gb(s["mem_limit"]) for s in e2e.values()),
-    ) == (4.0, 7.0)
+    ) == (4.0, 7.5)
     assert (2 * cpus, 2 * mem) == (
         8.0,
-        14.0,
+        15.0,
     )  # demo + e2e together: within the VM's 24 GB, over ADR-0012
 
 
@@ -104,3 +104,11 @@ def test_the_demo_profile_publishes_no_port_and_uses_the_public_config() -> None
     assert not [n for n, s in demo.items() if "ports" in s]
     for name in ("rag-demo", "rag-demo-e2e", "index"):
         assert _load()["services"][name]["environment"]["RAG_CONFIG"].endswith("rag.public.yaml")
+
+
+def test_embed_has_headroom_over_its_measured_peak() -> None:
+    """D1408: TEI peaked at 1008 MiB of a 1 GiB limit in the T8.4 S7 abuse run (#298)."""
+    measured_peak_gb = 1008 / 1024
+    for profile in ("demo", "e2e"):
+        limit = _gb(_services(profile)["embed"]["mem_limit"])
+        assert limit >= 1.5 * measured_peak_gb - 0.01, profile

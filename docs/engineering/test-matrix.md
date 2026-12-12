@@ -708,14 +708,18 @@ Every symbol a "Done when" line names outside `packages/` and `apps/rag-demo/`. 
 UI tests (pages × states × theme × locale × viewport) are specified in `docs/design/ui-spec.md` §14 and
 `docs/engineering/testing-strategy.md` §3.10; they are not repeated here.
 
-## Totals (round-13 refresh)
+## Totals (recount 2026-12-10)
 
 | Status | Rows |
 | --- | --- |
-| covered | 413 |
-| planned | 21 (R13 rows and rows whose case round 13 changed; owners T3.1a, T3.6, T4.1, T5.1, T5.4, T6.2a, T6.2b, T7.1b, T7.2, T7.3, T8.1, T8.5) |
-| weak | 1 (backup bundle: drill only, acceptable for an ops script) |
-| **total** | **435** |
+| covered | 527 (524 plain, 3 with a note: T3.2 finished by T3.6, T4.7b offline with the GPU run pending, T8.5 R11 cases) |
+| planned | 14 (owners T4.5, T5.4e, T6.2a ×3, T6.2b ×3, T7.2, T8.1, T8.5 ×4) |
+| weak | 1 (`build_dataset` with the datagen models, T4.7a: needs `PRUEFSTAND_GH_MODELS_TOKEN`, D756) |
+| **total** | **542** |
+
+No script produces this table. The recount reads the last (Status) column of every table row in this file:
+`awk -F'|' 'NF>3 {print $(NF-1)}' docs/engineering/test-matrix.md | sort | uniq -c`.
+The round-13 table below it (413 / 21 / 1 = 435) is kept as history.
 
 Round-13 changes (D296): the round-12 table (241 covered / 29 open / 1 weak = 271 rows) was re-derived: 40 multi-owner
 rows split into 90 single-owner rows (+50); 29 open rows flipped (`covered` unless round 13 changed the case); 21 new
