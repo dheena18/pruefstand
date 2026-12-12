@@ -6,6 +6,7 @@ BREAKER that retries every tick and creates nothing. A **tunnel stop** (an HTTP 
 the tunnel route: the ready check's ``TunnelHttpError`` or 3 failed heartbeats) destroys the
 instance, never blacklists the host, never counts toward the recreate chain and leaves the block
 not done, so the owner can request it again once the cause is fixed (owner decision, block 1).
+The free pre-checks (:mod:`vast.prechecks`) run before every create and again before READY.
 """
 
 from vast.alerts import sanitize
@@ -13,6 +14,7 @@ from vast.controller_deps import Deps
 from vast.controller_files import Files, Instance
 from vast.controller_state import State
 from vast.instance_secret import delete_secret
+from vast.prechecks import check_account_env
 
 
 class Lifecycle:
@@ -27,6 +29,17 @@ class Lifecycle:
 
     def _go(self, state: State, now: float) -> None:
         self.state, self.since = state, now
+
+    def _precheck(self) -> str | None:
+        """The free pre-checks (D1514): no account ``WEB_PASSWORD``, the tunnel's exact ingress."""
+        return check_account_env(self.d.api) or self.d.ingress()
+
+    def _precheck_stopped(self, now: float) -> bool:
+        """Before READY: a failed pre-check destroys (no blacklist, block not done)."""
+        if reason := self._precheck():  # the route may have changed while pulling
+            self._stop_block(f"pre-check failed at stage ready: {reason}", now)
+            return True
+        return False
 
     def _stop_block(self, reason: str, now: float) -> None:
         """Destroy now; the block stays not done and nothing is recreated (owner decides)."""

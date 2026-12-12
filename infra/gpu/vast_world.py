@@ -14,7 +14,7 @@ from vast.controller import Controller
 from vast.controller_deps import Deps
 from vast.controller_files import Files
 from vast.controller_state import State
-from vast.vast_api import Endpoints
+from vast.vast_api import Endpoints, VastApiError
 
 QUEUE = load_queue(Path(__file__).resolve().parent / "vast" / "queue.yaml")
 TEMPLATE = "0123456789abcdef0123456789abcdef"
@@ -55,6 +55,21 @@ class World:
         self.lock_free = True
         self.gone = True
         self.queries: list[dict[str, object]] = []
+        self.ingress_reason: str | None = None  # the tunnel ingress check's reason class
+        self.ingress_calls = 0
+        self.account_env: set[str] = set()  # names of the Vast account's env variables
+        self.account_env_error = False
+
+    def account_env_names(self) -> frozenset[str]:
+        """The scripted account env names (or a failed call)."""
+        if self.account_env_error:
+            msg = "vast account env: HTTP 403"
+            raise VastApiError(msg)
+        return frozenset(self.account_env)
+
+    def _ingress(self) -> str | None:
+        self.ingress_calls += 1
+        return self.ingress_reason
 
     def balance_usd(self) -> float:
         """The scripted account balance."""
@@ -103,7 +118,7 @@ class World:
             restart_ollama=lambda _ep: setattr(self, "restarts", self.restarts + 1),
             gpu_mem=lambda _ep: None, alert=self.alerts.append,
             set_bearer=lambda b: setattr(self, "bearer", b), last_activity=lambda: self.activity,
-            lock_free=lambda: self.lock_free,
+            lock_free=lambda: self.lock_free, ingress=self._ingress,
         )  # fmt: skip
 
     def _beat(self, bearer: str) -> int:
