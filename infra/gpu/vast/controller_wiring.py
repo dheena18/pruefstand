@@ -158,6 +158,7 @@ class Wiring:
             ready=self.ready,
             connectors=self.connectors,
             heartbeat=self.heartbeat,
+            pause=self.stop.wait,
             teardown=self.teardown,
             restart_ollama=self.restart_ollama,
             gpu_mem=self.gpu_mem,

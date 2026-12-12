@@ -45,6 +45,10 @@ class World:
         self.torn: list[int] = []
         self.restarts = 0
         self.beat_status = 200
+        self.beats: list[int] = []  # scripted answers first, then beat_status
+        self.probes = 0
+        self.pauses: list[float] = []
+        self.stop_on_pause = False  # a SIGTERM arrives during a stop-aware wait
         self.bearer: str | None = None
         self.activity: float | None = None
         self.create_error: Exception | None = None
@@ -95,12 +99,21 @@ class World:
         return Deps(
             api=api, template_id=TEMPLATE, ready=self.ready,
             connectors=lambda _ip: self.verdicts.pop(0) if self.verdicts else Verdict.OK,
-            heartbeat=lambda _b: self.beat_status, teardown=self._teardown,
+            heartbeat=self._beat, pause=self._pause, teardown=self._teardown,
             restart_ollama=lambda _ep: setattr(self, "restarts", self.restarts + 1),
             gpu_mem=lambda _ep: None, alert=self.alerts.append,
             set_bearer=lambda b: setattr(self, "bearer", b), last_activity=lambda: self.activity,
             lock_free=lambda: self.lock_free,
         )  # fmt: skip
+
+    def _beat(self, bearer: str) -> int:
+        del bearer
+        self.probes += 1
+        return self.beats.pop(0) if self.beats else self.beat_status
+
+    def _pause(self, seconds: float) -> bool:
+        self.pauses.append(seconds)
+        return self.stop_on_pause
 
     def _teardown(self, instance_id: int, ep: Endpoints | None) -> bool:
         del ep
