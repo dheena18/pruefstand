@@ -3,12 +3,17 @@
 Ladder (owner plan): a failed job is retried at most twice; the next failure restarts Ollama; the
 one after that destroys the instance, blacklists the host and recreates elsewhere. Two failed
 recreates in a row open the breaker: no more creates, the job is failed and an alert goes out.
-A request open for 95 s is stuck (D1503). :func:`crash_lines` finds Ollama, CUDA and
-out-of-memory failures in a copied ``ollama.log``.
+A request open for 95 s is stuck (D1503). :func:`classify_beat` sorts a heartbeat status:
+a 502/503 means Ollama behind a working route fails (:meth:`Ladder.on_server_error`); no answer,
+a 4xx or a 52x means the route itself fails (a tunnel stop, D1512). :func:`crash_lines` finds
+Ollama, CUDA and out-of-memory failures in a copied ``ollama.log``.
 """
 
 import re
 from enum import Enum
+from typing import Literal
+
+BeatClass = Literal["ok", "server", "tunnel"]
 
 STUCK_CAP_S = 95.0
 MAX_RETRIES = 2
@@ -49,6 +54,21 @@ class Ladder:
         self._failures = 0
         return Action.RECREATE
 
+    def on_server_error(self) -> Action:
+        """Ollama fails behind a working route (heartbeat 502/503): restart first, then the ladder.
+
+        >>> ladder = Ladder()
+        >>> [ladder.on_server_error().value for _ in range(2)]
+        ['restart-ollama', 'recreate']
+        """
+        if self.open:
+            return Action.BREAKER
+        if self._failures <= MAX_RETRIES:
+            self._failures = MAX_RETRIES + 1
+            return Action.RESTART_OLLAMA
+        self._failures = 0
+        return Action.RECREATE
+
     def on_success(self) -> None:
         """A job finished: failures start from zero again."""
         self._failures = 0
@@ -64,6 +84,19 @@ class Ladder:
     def on_recreate_ok(self) -> None:
         """A recreated instance became ready."""
         self._recreates_failed = 0
+
+
+def classify_beat(status: int) -> BeatClass:
+    """The class of a heartbeat's HTTP status (0 = no answer).
+
+    >>> [classify_beat(s) for s in (200, 502, 503, 0, 403, 530)]
+    ['ok', 'server', 'server', 'tunnel', 'tunnel', 'tunnel']
+    """
+    if status == 200:
+        return "ok"
+    if status == 0 or 400 <= status < 500 or 520 <= status <= 530:  # 52x and 530: the CDN edge
+        return "tunnel"
+    return "server"
 
 
 def is_stuck(elapsed_s: float) -> bool:

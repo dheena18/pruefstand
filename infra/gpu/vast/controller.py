@@ -6,11 +6,12 @@ when the budget floor holds; CREATING/BOOTING wait for ``running``; PULLING runs
 rogue-connector checks; READY/RUNNING heartbeat, re-check connectors every 10 min, follow the
 job-failure ladder and the block guard (:mod:`vast.block_guard`) and tear down after ``idle_min``.
 Boot waits at most 25 min. A tunnel HTTP error (non-200 at the auth, pre-pull or preload stage, or 3
-failed heartbeats in a row) destroys the instance without blacklisting it or counting toward BREAKER
-(:mod:`vast.controller_end`). Any other failed instance is destroyed, blacklisted and recreated for
-the same block; two failed recreates,
-a digest STOP or a connector mismatch end in BREAKER. An instance is forgotten only once the API
-confirms it is gone; otherwise BREAKER retries the destroy every tick and creates nothing.
+heartbeats in a row with no answer, a 4xx or a 52x) destroys the instance without blacklisting it or
+counting toward BREAKER (:mod:`vast.controller_end`); 3 heartbeats in a row with 502/503 restart
+Ollama first, then follow the ladder. An instance that serves without a token is BREAKER. Any
+other failed instance is destroyed, blacklisted and recreated for the same block; two failed
+recreates, a digest STOP or a connector mismatch end in BREAKER. An instance is forgotten only once
+the API confirms it is gone; otherwise BREAKER retries the destroy every tick and creates nothing.
 """
 
 from vast.alerts import sanitize
@@ -21,10 +22,16 @@ from vast.controller_deps import Deps
 from vast.controller_end import Lifecycle
 from vast.controller_files import Files, Instance
 from vast.controller_state import State
-from vast.health import Action, Ladder
+from vast.health import Action, BeatClass, Ladder, classify_beat
 from vast.instance_secret import create_instance, read_bearer
 from vast.offers import offer_query, rank_offers
-from vast.ready import DigestMismatchError, ReadyError, StoppingError, TunnelHttpError
+from vast.ready import (
+    AnonymousAccessError,
+    DigestMismatchError,
+    ReadyError,
+    StoppingError,
+    TunnelHttpError,
+)
 from vast.vast_api import VastApiError
 
 BOOT_TIMEOUT_S = 25 * 60  # owner, block 1: 15 min was too short for a healthy host
@@ -46,7 +53,7 @@ class Controller(Lifecycle):
         self.ready_at = 0.0
         self.checked_at = 0.0
         self.guard_budget = BlockGuard(queue.budget)
-        self.beats_failed = 0
+        self.beats: tuple[BeatClass, int] = ("ok", 0)  # last heartbeat class, how many in a row
         self.ladder = Ladder()
         self.guard = ConnectorGuard()
         self.lock_warned: int | None = None
@@ -130,7 +137,7 @@ class Controller(Lifecycle):
         except TunnelHttpError as err:  # the route, not the host: never blacklisted (D1512)
             self._tunnel_stop(err.stage, err.status, now)
             return
-        except DigestMismatchError as err:
+        except (DigestMismatchError, AnonymousAccessError) as err:  # the instance itself: BREAKER
             self._breaker(str(err), now)
             return
         except ReadyError as err:
@@ -139,6 +146,7 @@ class Controller(Lifecycle):
         if not self._connectors_ok(now):
             return
         self.ladder.on_recreate_ok()
+        self.beats = ("ok", 0)
         self.d.set_bearer(self.bearer)
         self.ready_at = now
         self._go(State.READY, now)
@@ -203,20 +211,27 @@ class Controller(Lifecycle):
         assert self.bearer is not None  # noqa: S101
         failures = self.f.take_job_failures()
         status = self.d.heartbeat(self.bearer)
-        self.beats_failed = 0 if status == 200 else self.beats_failed + 1
-        if self.beats_failed >= HEARTBEAT_FAILURES:  # the tunnel route fails, not a job
-            self.beats_failed = 0
-            self._tunnel_stop("heartbeat", status, now)
-            return False
-        for _ in range(failures):
-            action = self.ladder.on_failure()
-            if action is Action.RESTART_OLLAMA and (
-                ep := self.d.api.endpoints(self.inst.instance_id)
-            ):
-                self.d.restart_ollama(ep)
-            elif action in (Action.RECREATE, Action.BREAKER):
-                self._fail("health ladder: recreate", now)
+        kind = classify_beat(status)
+        same = self.beats[0] == kind
+        self.beats = (kind, self.beats[1] + 1 if same else 1)
+        if kind != "ok" and self.beats[1] >= HEARTBEAT_FAILURES:
+            self.beats = ("ok", 0)
+            if kind == "tunnel":  # the route fails, not the host: never blacklisted (D1512)
+                self._tunnel_stop("heartbeat", status, now)
                 return False
+            if not self._ladder_step(self.ladder.on_server_error(), now):
+                return False  # 502/503: Ollama behind a working route; restart first
+        return all(self._ladder_step(self.ladder.on_failure(), now) for _ in range(failures))
+
+    def _ladder_step(self, action: Action, now: float) -> bool:
+        """Apply one ladder rung; ``False`` once the instance is being replaced."""
+        assert self.inst is not None  # noqa: S101
+        if action is Action.RESTART_OLLAMA:
+            if ep := self.d.api.endpoints(self.inst.instance_id):
+                self.d.restart_ollama(ep)
+        elif action in (Action.RECREATE, Action.BREAKER):
+            self._fail("health ladder: recreate", now)
+            return False
         return True
 
     def _fail(self, reason: str, now: float) -> None:

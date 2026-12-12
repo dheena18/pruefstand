@@ -48,6 +48,17 @@ class TunnelHttpError(ReadyError):
         self.stage, self.status = stage, status
 
 
+class AnonymousAccessError(ReadyError):
+    """The instance answered ``/api/version`` without a token: a template or host fault, BREAKER.
+
+    Never a tunnel stop: the route works, the instance itself is open (D1512).
+    """
+
+    def __init__(self) -> None:
+        """A fixed message: no host, no body."""
+        super().__init__(f"{STAGE_AUTH_ANON}: served without a token")
+
+
 class DigestMismatchError(ReadyError):
     """A served digest differs from the catalogue pin: BREAKER, never retried on another host.
 
@@ -88,11 +99,19 @@ class ServeSet:
 
 
 def check_auth(authed: Transport, anon: Transport) -> None:
-    """The bearer opens ``/api/version``; a request without a token is refused."""
+    """The bearer opens ``/api/version``; a request without a token is refused.
+
+    Raises:
+        TunnelHttpError: the bearer request is not answered 200, or the anonymous one gets an
+            answer other than 200, 401 or 403 (the route, never blacklisted).
+        AnonymousAccessError: the anonymous request is answered 200 (the instance, BREAKER).
+    """
     status, _ = authed("GET", "/api/version", None)
     if status != 200:
         raise TunnelHttpError(STAGE_AUTH, status)
     status, _ = anon("GET", "/api/version", None)
+    if status == 200:
+        raise AnonymousAccessError
     if status not in (401, 403):
         raise TunnelHttpError(STAGE_AUTH_ANON, status)
 

@@ -61,10 +61,13 @@ gpu proof
 - Every controller request (Vast API, tunnel route, forwarder, alerts) sends the User-Agent
   `pruefstand-controller/<VERSION>` (`http_json.VERSION`); urllib's default one is refused by the
   CDN's browser check with HTTP 403.
-- A non-200 on the tunnel route at the auth, pre-pull or preload stage, or 3 failed heartbeats in a
-  row, destroys the instance **without** blacklisting the host and without counting toward
-  BREAKER. The block stays not done; the alert names only the stage and the status code. Request
-  the block again once the route is fixed.
+- A non-200 on the tunnel route at the auth, pre-pull or preload stage, or 3 heartbeats in a row
+  with no answer, a 4xx or a 520–530, destroys the instance **without** blacklisting the host and
+  without counting toward BREAKER. The block stays not done; the alert names only the stage and the
+  status code. Request the block again once the route is fixed.
+- 3 heartbeats in a row with 502/503 restart Ollama; 3 more follow the ladder (recreate).
+- An instance that answers `/api/version` without a token is BREAKER (template or host fault).
+- The llm-proxy sends the same User-Agent (a test-pinned copy of the constant).
 - The boot timeout is 25 min; a boot timeout still blacklists the host.
 - Alerts go to exactly one open "GPU controller" issue, found through the REST issue list by exact
   title; its number is kept in `$PRUEFSTAND_DATA_ROOT/gpu/alert-issue.json`.
