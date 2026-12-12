@@ -16,7 +16,7 @@ from collections.abc import Callable
 
 Transport = Callable[[str, str, object], tuple[int, object]]
 TIMEOUT_S = 30.0
-VERSION = "1.0.0"  # the controller's agent version: the only place it is set
+VERSION = "1.0.0"  # the agent version: set only here (llm_proxy_upstream keeps a test-pinned copy)
 USER_AGENT = f"pruefstand-controller/{VERSION}"
 
 

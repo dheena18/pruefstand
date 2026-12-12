@@ -11,6 +11,10 @@ only as ``Authorization: Bearer …``, never in a URL (Caddy also takes ``?token
 up in access logs), never over plain http, never in a log line or a repr. The candidate's own
 ``Authorization`` is never forwarded. An upstream 401/403 means the proxy's credential is wrong:
 the candidate gets a 502. At most :data:`GENERATOR_IN_FLIGHT` generator calls are in flight.
+Every upstream request sends :data:`USER_AGENT`, set last so nothing replaces it: the CDN in front
+of the GPU instance refuses urllib's default agent with HTTP 403 (block 1). It is a copy of
+``vast.http_json.USER_AGENT``, because this container holds only ``llm_proxy*.py``; a test pins the
+two together.
 """
 
 import json
@@ -28,6 +32,7 @@ from llm_proxy_policy import Forward
 
 __all__ = [
     "BEARER_RE",
+    "USER_AGENT",
     "Forward",
     "InFlight",
     "Upstream",
@@ -36,6 +41,7 @@ __all__ = [
     "read_bearer",
 ]
 
+USER_AGENT = "pruefstand-controller/1.0.0"  # = vast.http_json.USER_AGENT (pinned by a test)
 GENERATOR_IN_FLIGHT = 3  # D1503: 3 x 24.9 s (Q4) / 27.3 s (Q5) stays under the 95 s stuck cap
 GENERATOR_PATH = "/api/chat"
 BEARER_RE = re.compile(r"[A-Za-z0-9._~+/=-]{32,256}")
@@ -119,6 +125,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 # No environment proxies (HTTP_PROXY etc.), no redirects: only LLM_PROXY_UPSTREAM (D1073)
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+_OPENER.addheaders = [("User-agent", USER_AGENT)]  # replaces urllib's Python-urllib/3.x
 
 
 def _error(reason: str) -> tuple[int, bytes]:
@@ -145,6 +152,7 @@ def _headers(upstream: Upstream, fwd: Forward) -> dict[str, str] | tuple[int, by
         if bearer is None:
             return _OFFLINE
         headers["Authorization"] = f"Bearer {bearer}"
+    headers["User-Agent"] = USER_AGENT  # last: nothing replaces it
     return headers
 
 

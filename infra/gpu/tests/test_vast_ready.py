@@ -5,6 +5,7 @@ from typing import Any
 import gpu_catalogue as cat
 import pytest
 from vast.ready import (
+    AnonymousAccessError,
     DigestMismatchError,
     JudgeDigestError,
     ReadyError,
@@ -52,7 +53,7 @@ def test_auth_needs_the_bearer_to_pass_and_no_token_to_fail() -> None:
     authed = Ollama({("GET", "/api/version"): [(200, {"version": "0.13.0"})]})
     anon = Ollama({("GET", "/api/version"): [(401, None)]})
     check_auth(authed, anon)
-    with pytest.raises(ReadyError, match="ready:auth-anon: HTTP 200"):
+    with pytest.raises(AnonymousAccessError, match="ready:auth-anon: served without a token"):
         check_auth(authed, Ollama({("GET", "/api/version"): [(200, {"version": "x"})]}))
     with pytest.raises(ReadyError, match="ready:auth: HTTP 401"):
         check_auth(Ollama({("GET", "/api/version"): [(401, None)]}), anon)
@@ -200,11 +201,19 @@ def test_a_refused_bearer_is_a_tunnel_error_with_stage_and_status(
     assert (err.value.stage, err.value.status) == (stage, status)
 
 
-def test_an_unrefused_anonymous_call_is_a_tunnel_error() -> None:
+def test_an_anonymous_200_is_a_host_fault_not_a_tunnel_error() -> None:
+    authed = Ollama({("GET", "/api/version"): [(200, {})]})
+    with pytest.raises(AnonymousAccessError) as err:
+        check_auth(authed, Ollama({("GET", "/api/version"): [(200, {})]}))
+    assert not isinstance(err.value, TunnelHttpError)
+    assert str(err.value) == "ready:auth-anon: served without a token"
+
+
+def test_another_anonymous_answer_is_a_tunnel_error() -> None:
     authed = Ollama({("GET", "/api/version"): [(200, {})]})
     with pytest.raises(TunnelHttpError) as err:
-        check_auth(authed, Ollama({("GET", "/api/version"): [(200, {})]}))
-    assert (err.value.stage, err.value.status) == ("ready:auth-anon", 200)
+        check_auth(authed, Ollama({("GET", "/api/version"): [(530, None)]}))
+    assert (err.value.stage, err.value.status) == ("ready:auth-anon", 530)
 
 
 def test_an_http_error_on_the_listing_or_preload_is_a_tunnel_error() -> None:

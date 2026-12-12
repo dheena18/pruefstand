@@ -6,7 +6,8 @@ The candidate's only route to the one Ollama server (T6.2a S4b; D206, D242, D252
 - `llm_proxy_upstream.py`: upstream checks and the forward call (D1510, D1514): `https://<dns-name>` needs
   `LLM_PROXY_BEARER_FILE` (the controller's per-instance bearer, re-read per request), sent only as
   `Authorization: Bearer …` (never `?token=`, never logged); no host / no file → 503 "gpu offline"; a file its uid cannot read → 502 "bearer file unreadable: uid mismatch" (start the stack with `host/exec-stack.sh`); upstream
-  401/403 → 502; 95 s timeout; at most 3 generator calls in flight.
+  401/403 → 502; 95 s timeout; at most 3 generator calls in flight; every request sends
+  `User-Agent: pruefstand-controller/<VERSION>` (a copy pinned to `vast.http_json.USER_AGENT` by a test).
 - `llm_proxy_policy.py`: pure rules (allow-list, bearer key, option policy, reload detection).
 - `llm_proxy_json.py`: strict JSON reading (D1070): no duplicate or case/NFKC-colliding keys, no NaN, exact
   top-level keys per route, ASCII-only output.
