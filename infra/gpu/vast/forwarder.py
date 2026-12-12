@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 
 from vast.health import STUCK_CAP_S
-from vast.http_json import OPENER
+from vast.http_json import OPENER, USER_AGENT
 
 Sender = Callable[[str, str, bytes | None], tuple[int, bytes]]
 MAX_BODY = 8 * 1024 * 1024
@@ -63,7 +63,7 @@ def https_sender(base: str, bearer: str, timeout_s: float = STUCK_CAP_S) -> Send
         raise ValueError(msg)
 
     def send(method: str, path: str, body: bytes | None) -> tuple[int, bytes]:
-        headers = {"Authorization": f"Bearer {bearer}"}
+        headers = {"Authorization": f"Bearer {bearer}", "User-Agent": USER_AGENT}
         if body is not None:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(base + path, data=body, method=method, headers=headers)  # noqa: S310 - https only

@@ -56,6 +56,19 @@ gpu proof
 - `request 1`: asks for block 1.
 - `proof`: the instance-1 proofs once the controller says READY.
 
+## Tunnel HTTP errors, boot timeout, User-Agent, alerts (D1511, D1512)
+
+- Every controller request (Vast API, tunnel route, forwarder, alerts) sends the User-Agent
+  `pruefstand-controller/<VERSION>` (`http_json.VERSION`); urllib's default one is refused by the
+  CDN's browser check with HTTP 403.
+- A non-200 on the tunnel route at the auth, pre-pull or preload stage, or 3 failed heartbeats in a
+  row, destroys the instance **without** blacklisting the host and without counting toward
+  BREAKER. The block stays not done; the alert names only the stage and the status code. Request
+  the block again once the route is fixed.
+- The boot timeout is 25 min; a boot timeout still blacklists the host.
+- Alerts go to exactly one open "GPU controller" issue, found through the REST issue list by exact
+  title; its number is kept in `$PRUEFSTAND_DATA_ROOT/gpu/alert-issue.json`.
+
 ## No model before the first pull
 
 The template leaves `OLLAMA_MODEL` unset. The image's startup script was not available to confirm

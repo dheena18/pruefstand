@@ -65,14 +65,18 @@ def test_the_first_alert_opens_the_issue_and_later_ones_comment(tmp_path: Path) 
     hub = Hub([])
     sink = AlertSink(repo="owner/private", transport=hub, fallback=tmp_path / "alerts.jsonl")
     sink.send("BREAKER after 2 failed recreates on 10.0.0.9")
-    assert hub.calls[1][0:2] == ("POST", "/repos/owner/private/issues")
-    assert hub.calls[1][2]["title"] == ISSUE_TITLE
-    assert hub.calls[2][0:2] == ("POST", "/repos/owner/private/issues/5/comments")
+    posts = [c for c in hub.calls if c[0] == "POST"]
+    assert posts[0][0:2] == ("POST", "/repos/owner/private/issues")
+    assert posts[0][2]["title"] == ISSUE_TITLE
+    assert posts[1][0:2] == ("POST", "/repos/owner/private/issues/5/comments")
     assert "10.0.0.9" not in json.dumps(hub.calls)
 
     hub2 = Hub([{"number": 9, "title": ISSUE_TITLE}, {"number": 3, "title": "other"}])
-    AlertSink(repo="owner/private", transport=hub2, fallback=tmp_path / "a.jsonl").send("x")
-    assert [c[:2] for c in hub2.calls][1:] == [("POST", "/repos/owner/private/issues/9/comments")]
+    other = tmp_path / "other"
+    AlertSink(repo="owner/private", transport=hub2, fallback=other / "a.jsonl").send("x")
+    assert [c[:2] for c in hub2.calls if c[0] == "POST"] == [
+        ("POST", "/repos/owner/private/issues/9/comments")
+    ]
 
 
 def test_without_a_transport_alerts_land_in_the_local_file(tmp_path: Path) -> None:

@@ -123,10 +123,10 @@ class Wiring:
             msg = f"unexpected model before the first pull ({len(present)} listed)"
             raise ReadyError(msg)
 
-    def heartbeat(self, bearer: str) -> bool:
-        """``GET /api/version`` with the bearer answers 200."""
+    def heartbeat(self, bearer: str) -> int:
+        """HTTP status of ``GET /api/version`` with the bearer (200 = alive, 0 = no answer)."""
         status, _ = https_transport(self.cfg.tunnel_base, bearer)("GET", "/api/version", None)
-        return status == 200
+        return status
 
     def connectors(self, public_ip: str) -> Verdict:
         """The Cloudflare connector check for the dedicated tunnel."""
