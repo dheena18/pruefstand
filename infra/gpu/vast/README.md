@@ -69,6 +69,9 @@ gpu proof
 - An instance that answers `/api/version` without a token is BREAKER (template or host fault).
 - The llm-proxy sends the same User-Agent (a test-pinned copy of the constant).
 - The boot timeout is 25 min; a boot timeout still blacklists the host.
+- After `running`, PULLING waits up to 10 min (own timer) for the bearer `/api/version` to answer
+  200, probing every 15 s; 0, 502, 503 and 520–530 are start-up answers. No 200 in time is the
+  tunnel stop `ready:wait`; 401/403 stop at once. Neither blacklists the host.
 - Alerts go to exactly one open "GPU controller" issue, found through the REST issue list by exact
   title; its number is kept in `$PRUEFSTAND_DATA_ROOT/gpu/alert-issue.json`.
 

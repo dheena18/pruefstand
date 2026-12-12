@@ -26,6 +26,8 @@ from vast.health import Action, BeatClass, Ladder, classify_beat
 from vast.instance_secret import create_instance, read_bearer
 from vast.offers import offer_query, rank_offers
 from vast.ready import (
+    STAGE_AUTH,
+    STAGE_WAIT,
     AnonymousAccessError,
     DigestMismatchError,
     ReadyError,
@@ -38,6 +40,10 @@ BOOT_TIMEOUT_S = 25 * 60  # owner, block 1: 15 min was too short for a healthy h
 CONNECTOR_EVERY_S = 10 * 60
 HEARTBEAT_FAILURES = 3
 DISK_GB = 100
+READY_WAIT_S = 10 * 60  # own timer from PULLING: start-up of Caddy, Ollama, cloudflared
+PROBE_EVERY_S = 15
+PROBES_PER_TICK = 4  # at most 45 s of stop-aware pauses per 60 s tick
+STARTING = frozenset({0, 502, 503, *range(520, 531)})  # normal answers while the instance starts
 
 
 class Controller(Lifecycle):
@@ -130,6 +136,8 @@ class Controller(Lifecycle):
     def _pulling(self, now: float) -> None:
         assert self.inst is not None  # noqa: S101
         assert self.bearer is not None  # noqa: S101
+        if not self._answering(now):
+            return
         try:
             self.d.ready(self.bearer)
         except StoppingError:  # the service stops: shutdown() destroys; not a host failure
@@ -151,6 +159,28 @@ class Controller(Lifecycle):
         self.ready_at = now
         self._go(State.READY, now)
         self.d.alert(f"block {self.inst.block}: READY")
+
+    def _answering(self, now: float) -> bool:
+        """Probe ``/api/version`` with the bearer until 200; ``False`` = not yet, or stopped.
+
+        0, 502, 503 and 520-530 are start-up answers, retried every 15 s for 10 min after PULLING
+        starts (``ready:wait``); any other non-200 (401/403) is the tunnel stop at once. A stop
+        reported by the pause ends the wait; ``shutdown()`` then destroys.
+        """
+        assert self.bearer is not None  # noqa: S101
+        status = 0
+        for probe in range(PROBES_PER_TICK):
+            if probe and self.d.pause(PROBE_EVERY_S):
+                return False  # SIGTERM: shutdown() destroys, nothing else happens here
+            status = self.d.heartbeat(self.bearer)
+            if status == 200:
+                return True
+            if status not in STARTING:
+                self._tunnel_stop(STAGE_AUTH, status, now)
+                return False
+        if now - self.since >= READY_WAIT_S:
+            self._tunnel_stop(STAGE_WAIT, status, now)
+        return False
 
     def _connectors_ok(self, now: float) -> bool:
         assert self.inst is not None  # noqa: S101

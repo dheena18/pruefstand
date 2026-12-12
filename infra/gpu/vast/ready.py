@@ -19,6 +19,7 @@ import gpu_catalogue as cat
 from vast.http_json import Transport
 
 STAGE_AUTH = "ready:auth"
+STAGE_WAIT = "ready:wait"  # no 200 within the start-up window (controller, D1512)
 STAGE_AUTH_ANON = "ready:auth-anon"
 STAGE_PRE_PULL = "ready:pre-pull"
 STAGE_PRELOAD = "ready:preload"
