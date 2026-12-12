@@ -11,6 +11,9 @@ from vast.vast_api import Endpoints
 class Api(Protocol):
     """The Vast calls the controller needs (:class:`vast.vast_api.VastApi`)."""
 
+    def account_env_names(self) -> frozenset[str]:
+        """Names of the account's environment variables (D1514 pre-check)."""
+
     def balance_usd(self) -> float:
         """Account balance in USD."""
 
@@ -43,4 +46,5 @@ class Deps:
     alert: Callable[[str], None]
     set_bearer: Callable[[str | None], None]  # the loopback forwarder's bearer
     last_activity: Callable[[], float | None]  # monotonic time of the last forwarded call
+    ingress: Callable[[], str | None]  # tunnel ingress pre-check: None = ok, else reason class
     lock_free: Callable[[], bool]  # gpu.lock not held by anyone (vast.gpu_lock), probed per create

@@ -1,8 +1,9 @@
 """The controller's Vast REST client (ADR-0022 item 5, D1511).
 
-Calls: ``GET /users/current/`` (credit), ``POST /bundles/`` (offer search), ``PUT /asks/<offer>/``
-(create from the private template), ``GET /instances/<id>/`` (status, endpoints, mapped ports),
-``DELETE /instances/<id>/`` (destroy, never stop). The key (``VAST_API_KEY``, runner.env) is sent
+Calls: ``GET /users/current/`` (credit), ``GET /secrets/`` (account env names, values dropped),
+``POST /bundles/`` (offer search), ``PUT /asks/<offer>/`` (create from the private template),
+``GET /instances/<id>/`` (status, endpoints, mapped ports), ``DELETE /instances/<id>/`` (destroy,
+never stop). The key (``VAST_API_KEY``, runner.env) is sent
 only as a bearer header by :func:`http_json.https_transport`. Errors name the call and the HTTP
 status, never a body.
 """
@@ -77,6 +78,14 @@ class VastApi:
             raise VastApiError(msg)
         return float(credit)
 
+    def account_env_names(self) -> frozenset[str]:
+        """Names of the account's environment variables; the values are dropped at once."""
+        secrets = self._ok("account env", "GET", "/secrets/").get("secrets")
+        if not isinstance(secrets, dict):
+            msg = "vast account env: no secrets map"
+            raise VastApiError(msg)
+        return frozenset(str(name) for name in secrets)
+
     def search(self, query: dict[str, Any]) -> list[dict[str, Any]]:
         """Raw offers for ``query`` (filtered again by :mod:`vast.offers`)."""
         offers = self._ok("search", "POST", "/bundles/", query).get("offers")
@@ -85,9 +94,11 @@ class VastApi:
     def create(self, offer_id: int, *, template_id: str, disk_gb: int, env: dict[str, str]) -> int:
         """Rent ``offer_id`` from the private template with per-instance ``env``; returns the id.
 
-        ``env`` (e.g. the per-instance ``WEB_PASSWORD``, D1514) overrides the template and account
-        values. Names are upper-case identifiers and values plain token characters, because Vast
-        turns them into ``-e NAME=value`` options.
+        ``env`` (e.g. the per-instance ``WEB_PASSWORD``, D1514) overrides the template value; an
+        account-level variable of the same name wins over it (block 1, attempt 3), so the
+        controller creates nothing while the account holds one (:mod:`vast.prechecks`). Names are
+        upper-case identifiers and values plain token characters, because Vast turns them into
+        ``-e NAME=value`` options.
 
         Raises:
             ValueError: for an env name or value outside those shapes (nothing is sent).

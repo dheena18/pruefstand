@@ -69,6 +69,11 @@ gpu proof
 - An instance that answers `/api/version` without a token is BREAKER (template or host fault).
 - The llm-proxy sends the same User-Agent (a test-pinned copy of the constant).
 - The boot timeout is 25 min; a boot timeout still blacklists the host.
+- Free pre-checks before every create and again before READY (D1514): the Vast account holds no
+  `WEB_PASSWORD` (it would override the per-instance one), and the GPU tunnel's ingress is exactly
+  the GPU hostname → `http://localhost:21434` (plain http, no path) plus the `http_status:404`
+  catch-all, with no other route. A failure creates nothing (or stops before READY) with only the
+  stage and a reason class in the alert.
 - After `running`, PULLING waits up to 10 min (own timer) for the bearer `/api/version` to answer
   200 twice in a row, probing every 15 s; 0, 502, 503, 504 and 520–530 are start-up answers. No
   two 200s in time is the tunnel stop `ready:wait`, at the latest at the first tick after 11 min

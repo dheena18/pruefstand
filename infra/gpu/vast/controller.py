@@ -101,6 +101,11 @@ class Controller(Lifecycle):
         self._create(block_id, now)
 
     def _create(self, block_id: int, now: float) -> None:
+        if reason := self._precheck():  # free; before any search, secret or paid create
+            self.d.alert(
+                f"block {block_id} not created: pre-check failed at stage request: {reason}"
+            )
+            return
         block, budget = self.q.block(block_id), self.q.budget
         pull_gb = self.q.pull_gb(block)
         try:
@@ -155,7 +160,7 @@ class Controller(Lifecycle):
         except ReadyError as err:
             self._fail(f"ready check failed: {err}", now)
             return
-        if not self._connectors_ok(now):
+        if self._precheck_stopped(now) or not self._connectors_ok(now):
             return
         self.ladder.on_recreate_ok()
         self.beats = ("ok", 0)

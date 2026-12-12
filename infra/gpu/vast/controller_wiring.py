@@ -21,6 +21,7 @@ from vast.forwarder import Activity, Sender, https_sender
 from vast.gpu_lock import lock_is_free, lock_path
 from vast.gpu_mem import parse_nvidia_smi, write_gpu_mem
 from vast.http_json import Transport, https_transport
+from vast.prechecks import check_ingress
 from vast.ready import (
     ReadyError,
     StoppingError,
@@ -133,6 +134,11 @@ class Wiring:
         cf = https_transport(CF_BASE, self.cfg.cf_token)
         return check_connectors(cf, self.cfg.cf_account, self.cfg.cf_tunnel, public_ip)
 
+    def ingress(self) -> str | None:
+        """The tunnel ingress pre-check (:func:`vast.prechecks.check_ingress`)."""
+        cf = https_transport(CF_BASE, self.cfg.cf_token)
+        return check_ingress(cf, self.cfg.cf_account, self.cfg.cf_tunnel, self.cfg.tunnel_host)
+
     def teardown(self, instance_id: int, ep: Endpoints | None) -> bool:
         """Copy ``ollama.log`` (if reachable), destroy, and wait for the API to confirm."""
         if ep is not None:
@@ -159,6 +165,7 @@ class Wiring:
             connectors=self.connectors,
             heartbeat=self.heartbeat,
             pause=self.stop.wait,
+            ingress=self.ingress,
             teardown=self.teardown,
             restart_ollama=self.restart_ollama,
             gpu_mem=self.gpu_mem,
