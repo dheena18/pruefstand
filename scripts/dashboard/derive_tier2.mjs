@@ -101,11 +101,15 @@ function toTier2({ run, gate, slices, entry }, profile, flags = {}) {
   slices.rows = [...slices.rows.filter((r) => r.kind === "absolute"), ...decisions.map(sliceRow)];
 }
 
+/** Tier-2 roles that a real T6.5 run can fill (`adopt_tier2.py`, D1526); the others stay synthetic. */
+export const REAL_TIER2_ROLES = ["F-PASS", "F-FAIL", "D-T2-HARD-FAIL"];
+
 /**
- * Appends the eight tier-2 runs to the exported tree. `anchor` is the date of the newest non-tier-2 run; the new runs
+ * Appends the eight tier-2 runs to the exported tree. A role named in `real` (role -> run id of an adopted, exported
+ * real run) is not synthesised: its id is returned as is. `anchor` is the date of the newest non-tier-2 run; the new runs
  * are dated just below it so they are case-published (newest 20) and the 1,500-case run stays the newest.
  */
-export function deriveTier2(populated, t1, hard, entries, anchorMs) {
+export function deriveTier2(populated, t1, hard, entries, anchorMs, real = {}) {
   const specs = [
     ["F-PASS", t1, "pass", {}],
     ["F-WARN", t1, "warn", {}],
@@ -118,6 +122,10 @@ export function deriveTier2(populated, t1, hard, entries, anchorMs) {
   ];
   const ids = {};
   specs.forEach(([name, source, profile, flags], i) => {
+    if (real[name] !== undefined) {
+      ids[name] = real[name];
+      return;
+    }
     const date = new Date(anchorMs - (i + 1) * 5_000);
     const id = derivedRunId(name, date);
     const done = cloneRun(populated, source, id, date, {

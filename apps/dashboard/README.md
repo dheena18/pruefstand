@@ -23,6 +23,9 @@ Invalid data fails the build; the site has no bad-data state. `NEXT_BASE_PATH` (
 `fixtures/populated/` and `fixtures/empty/` are complete data trees; `fixtures/raw/` holds the real tier-1 run
 directories they come from. Refresh with `scripts/dashboard/refresh_snapshot.sh <live-e2e run id>...` (download ->
 `derive.py` -> `export-dashboard` -> `derive_fixtures.mjs`); `SOURCE.md` of each set records run ids and commands.
+Once the T6.5 demo runs exist, add them with `--heldout <private registry> --tier2 F-PASS=<run dir>
+--tier2 F-FAIL=<run dir> --tier2 D-T2-HARD-FAIL=<run dir>`. `adopt_tier2.py` checks each run against its role and
+refuses any held-out canary value or id. The tier-2 rows without a real run stay synthetic (D1526).
 `scripts/dashboard/build_set.sh <populated|empty> [--out <name>]` builds a set into `.sets/<name>/`.
 
 ## Commands
