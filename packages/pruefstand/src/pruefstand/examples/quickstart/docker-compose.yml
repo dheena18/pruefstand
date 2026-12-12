@@ -1,0 +1,132 @@
+# Prüfstand quickstart stack (T9.2): the real reference RAG app on CPU, no GPU, no API key.
+# Written by `pruefstand init --example quickstart <dir>`; start it in <dir> with `docker compose up -d --wait`.
+# Services: qdrant, llm (llama.cpp, Qwen2.5-0.5B GGUF, thinking off), embed (TEI, multilingual-e5-small),
+# one-shot fetch-model (downloads the pinned GGUF once and checks its SHA-256), one-shot index (indexes ./corpus),
+# rag-demo on 127.0.0.1:${RAG_DEMO_PORT:-8000}. No reranker (tier-1 profile, UI11-16).
+# RAG_FILE selects the rag-demo config: rag.yaml (default, correct) or rag.bug.yaml (tenant_filter: post_topk).
+# Images are pinned by digest; rag-demo is the signed public GHCR image of the main branch.
+name: pruefstand-quickstart
+
+x-rag-demo: &rag-demo
+  image: ghcr.io/dheena18/rag-demo@sha256:feaf41d53cd3776ebaef214127fdc59fbdc3589c94018752c768915e529f174f
+  security_opt: ["no-new-privileges:true"]
+  environment: &rag-demo-env
+    RAG_CONFIG: /quickstart/rag.yaml
+    QDRANT_URL: http://qdrant:6333
+    LLM_URL: http://llm:8080
+    EMBED_URL: http://embed:80
+    LLAMA_CPP_VERSION: b12019
+    MODEL_FILE: qwen2.5-0.5b-instruct-q4_k_m.gguf
+    MODEL_PIN: qwen2.5-0.5b-instruct-q4_k_m.gguf=74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
+  volumes:
+    - ./${RAG_FILE:-rag.yaml}:/quickstart/rag.yaml:ro
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.2@sha256:d277592721d2e3b73f9b797b53cf05e6a5bb2134f6d13fdbda4ca51782afbcac
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/6333
+          && printf 'GET /readyz HTTP/1.0\r\n\r\n' >&3
+          && grep -q '200 OK' <&3
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  fetch-model:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:c7d58273d753d33a352e5c41ab300c5ae040a16fa4b202231bb606478065c124
+    restart: "no"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -eu
+        f=/models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+        sum=74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
+        url=https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf
+        if ! echo "$$sum  $$f" | sha256sum -c - >/dev/null 2>&1; then
+          curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$$f.part" "$$url"
+          echo "$$sum  $$f.part" | sha256sum -c -
+          mv "$$f.part" "$$f"
+        fi
+        echo "model ok"
+    volumes:
+      - models:/models
+    healthcheck:
+      disable: true
+
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:c7d58273d753d33a352e5c41ab300c5ae040a16fa4b202231bb606478065c124
+    depends_on:
+      fetch-model:
+        condition: service_completed_successfully
+    command: >-
+      --model /models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+      --host 0.0.0.0 --port 8080 --ctx-size 4096 --threads 2 --parallel 1 --seed 0 --jinja
+    volumes:
+      - models:/models:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  embed:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10@sha256:f0a4bb206b9d4877746b5b9f638e138fe683eeb9787c14d541a12c993b562d86
+    command: >-
+      --model-id intfloat/multilingual-e5-small --revision 614241f622f53c4eeff9890bdc4f31cfecc418b3
+      --port 80 --tokenization-workers 2
+    volumes:
+      - tei:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:80/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 20s
+
+  index:
+    <<: *rag-demo
+    restart: "no"
+    depends_on:
+      qdrant:
+        condition: service_healthy
+      embed:
+        condition: service_healthy
+    entrypoint: ["rag-demo", "index", "--corpus", "/corpus", "--encoder", "tei"]
+    volumes:
+      - ./corpus:/corpus:ro
+      - ./${RAG_FILE:-rag.yaml}:/quickstart/rag.yaml:ro
+    healthcheck:
+      disable: true
+
+  rag-demo:
+    <<: *rag-demo
+    restart: unless-stopped
+    depends_on:
+      llm:
+        condition: service_healthy
+      embed:
+        condition: service_healthy
+      index:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${RAG_DEMO_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/v1/health', timeout=2).status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+
+volumes:
+  qdrant_data:
+  models:
+  tei:
