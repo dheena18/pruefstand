@@ -1,0 +1,13 @@
+diff --git a/apps/rag-demo/configs/rag.gpu.yaml b/apps/rag-demo/configs/rag.gpu.yaml
+index 7233e87..fe1ba21 100644
+--- a/apps/rag-demo/configs/rag.gpu.yaml
++++ b/apps/rag-demo/configs/rag.gpu.yaml
+@@ -38,7 +38,7 @@ generation:
+ top_k: 8
+ chunk_prompt_tokens: 256
+ max_tokens: 256
+-reranker: "on"
++reranker: "off"
+ tenant_filter: inside
+ shared_public_merge: filtered
+ prompt_file: prompts/answer_de_v2.txt
