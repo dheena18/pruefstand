@@ -15,6 +15,7 @@ from pruefstand.cli import build_dataset as _build_dataset
 from pruefstand.cli import export_dashboard as _export_dashboard
 from pruefstand.cli import gate as _gate
 from pruefstand.cli import ingest as _ingest
+from pruefstand.cli import init as _init
 from pruefstand.cli import judge_drift as _judge_drift
 from pruefstand.cli import power as _power
 from pruefstand.cli import report as _report
@@ -67,5 +68,6 @@ for _module in (
     _export_dashboard,
     _build_dataset,
     _judge_drift,
+    _init,
 ):
     _module.register(app)

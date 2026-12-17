@@ -288,3 +288,11 @@ chunks and differ only by the per-chunk `license` field. Until per-source licenc
 next to the tenant files (planned with T8.4 / T8.5), no `corpus/<version>/` directory is published
 or released as a download; it stays a local build artefact. The committed `corpus/slice_v1` (section 8)
 is the only exception: it holds no OLDP text, and section 8 lists each part with its licence and attribution.
+
+## 12. Quickstart example in the `pruefstand` wheel (T9.2, D1403)
+
+The wheel (and the sdist) of `pruefstand` redistributes the slice corpus of section 8 and the fixture dataset of
+section 9 as `pruefstand/examples/quickstart/{corpus,dataset}/`, byte copies written by
+`scripts/docs/build_quickstart_data.py` (`--check` in CI). The licences and attributions of sections 8 and 9 apply
+unchanged to these copies; anyone redistributing the wheel passes them on. The canaries in `canaries.public.json`
+are the fictitious test data of section 8.
