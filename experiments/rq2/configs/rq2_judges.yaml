@@ -17,6 +17,8 @@ judges:
   - {id: github/microsoft/phi-4, family: phi, arm: c, enabled: false, subsample: 300}
   # (b', c) on the VM CPU model instead of GitHub Models (T5.4e, D1242, D1283): local, loopback only, one slot;
   # scored only while scripts/models/vm_llm.sh serves it; subsample provisional until the pilot measures s/call
+  # subsample 300 stays the seeded order; the T5.4e full run scores only its first 100 per set
+  # (`vm_session_run.py --pairs --limit 100`), a recorded deviation (D1326)
   - {id: openai_compatible_local/ministral-3-14b-instruct-2512, family: mistral, arm: c, enabled: true, subsample: 300}
 datagen_family: mistral                 # public-text datagen: the VM Ministral since D1201 (the default backend), D1283
 sets:
