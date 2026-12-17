@@ -38,7 +38,8 @@ def collection_name(rag_hash: str) -> str:
     return PREFIX + rag_hash
 
 
-def _complete(run_json: Path) -> bool:
+def is_complete(run_json: Path) -> bool:
+    """Whether ``run_json`` parses and says ``complete: true`` without an ``infra_error``."""
     try:
         manifest = json.loads(run_json.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -49,7 +50,7 @@ def _complete(run_json: Path) -> bool:
 def cell_status(cell: Path) -> Status:
     """``done``, ``partial`` or ``pending`` for one cell directory (missing directory: pending)."""
     runs = sorted(cell.glob("*/run.json")) if cell.is_dir() else []
-    if any(_complete(run) for run in runs):
+    if any(is_complete(run) for run in runs):
         return "done"
     return "partial" if runs else "pending"
 
