@@ -1,7 +1,7 @@
 {
   "artifact_sha256": {
     "responses.jsonl": "06bb54bcdde99e224d2e046138bbd790ea37f5f4cb0dbcec2433dce4d3bc23ba",
-    "results.parquet": "443efc7b5a17932864cb03a3c6717ec6d5fa5f32a560fd4f6ef8fd35c5e41194",
+    "results.parquet": "7621b70e36ce03230446774dba26f77818223cb8b727dbf72b7237cfe5c1f60d",
     "scored.jsonl": "7a4564503464c57682c0bbab7351da2d91d9e26acc6d338337547bde0fd91108"
   },
   "block": null,
