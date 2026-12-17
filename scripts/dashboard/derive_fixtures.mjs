@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { MAX_CASE_RUNS, MAX_SHARD_CASES } from "./limits.mjs";
-import { deriveTier2 } from "./derive_tier2.mjs";
+import { REAL_TIER2_ROLES, deriveTier2 } from "./derive_tier2.mjs";
 import { emptySourceMd, sourceMd } from "./source_md.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -184,8 +184,9 @@ export function deriveExported(populated, rawRoles) {
   bigCases(populated, hard, bigId, BIG_CASES);
   entries.push(big.entry);
 
-  // Tier-2 runs (F-PASS ... D-UNSUPPORTED): synthetic, see derive_tier2.mjs
-  const tier2 = deriveTier2(populated, t1, hard, entries, newest + 55_000);
+  // Tier-2 runs (F-PASS ... D-UNSUPPORTED): real where adopt_tier2.py adopted a T6.5 run, else synthetic (derive_tier2.mjs)
+  const real = Object.fromEntries(REAL_TIER2_ROLES.filter((r) => byId.has(rawRoles[r])).map((r) => [r, rawRoles[r]]));
+  const tier2 = deriveTier2(populated, t1, hard, entries, newest + 55_000, real);
   const fixedRuns = entries.length;
   const clones = Math.max(0, TOTAL_RUNS - fixedRuns);
   const keepCases = Math.max(0, MAX_CASE_RUNS - fixedRuns);
