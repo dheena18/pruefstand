@@ -155,3 +155,16 @@ tokenised and encoded in well under the 20 s limit on CPU.
 
 `RAG_CONFIG=apps/rag-demo/configs/rag.public.yaml` switches on `public_mode`: kill switch, per-client rate limit, daily request and token budget, concurrency cap, server timeout, fixed tenants and CORS for one origin. Limits come from the `public` section and the `DEMO_*` / `TRUSTED_PROXY_HOPS` variables (`.env.example`). Every error is `{"code", "message", "retry_after_s"}` with `code` one of `rate_limited`, `daily_limit`, `busy`, `budget_exhausted`, `demo_disabled`, `invalid_request`, `body_too_large`, `timeout`, `server_error` (interfaces section 16). With `DEMO_TEST_RESET=1` (the e2e instance only) `POST /v1/_test/reset` clears the in-process state; it answers only loopback peers and only when idle.
 
+Load/abuse test (local only, D1407): `apps/rag-demo/scripts/abuse_test.py` needs only the standard library and runs inside a container. **Never run it against the live public demo** (`pruefstand-demo`): its requests count against the real daily budget, so the public demo would answer `budget_exhausted` until 00:00 UTC. Use the test instance `rag-demo-e2e`, which has the reset route:
+
+```bash
+export E2E_PORT=8092 DEMO_NET_SUBNET=10.234.0.0/24   # as scripts/demo/try_e2e.sh; never the demo subnet
+c="docker compose -p pruefstand-demo-e2e -f infra/deploy/demo/compose.yml --profile e2e"
+$c up -d --wait rag-demo-e2e
+$c exec -T rag-demo-e2e python - --rps 5 --seconds 30 --rss-pid 1 < apps/rag-demo/scripts/abuse_test.py
+$c exec -T rag-demo-e2e python -c "import urllib.request as u; print(u.urlopen(u.Request('http://127.0.0.1:8000/v1/_test/reset', method='POST')).status)"   # 204
+$c down -v
+```
+
+It prints the counts per status and `code`, the p50/p95 latency and the peak RSS. It exits 1 on any 5xx other than 503 `budget_exhausted`/`demo_disabled`, on a lost request, or when a key sends more than the per-minute limit within 60 s without getting a 429. `rag-demo-e2e` keys by the TCP peer (`TRUSTED_PROXY_HOPS=0`), so all requests count as one key and `--keys` has no effect. The reset route answers 409 while a generation is still running; retry after the last answer.
+
