@@ -1,0 +1,28 @@
+# Pinned CPU models served on the VM in the compose profile `gpu` (not the tier-1 `live` profile; that is
+# infra/models/live-models.yaml, whose directory CI feeds to scripts/models/fetch.py, so this file lives here).
+# TEI downloads the pinned revision on first start into its named volume; the hashes below are the files TEI CPU
+# actually serves (the ONNX export, D1328), checked against the Hugging Face API at this revision on 2026-12-10
+# and against the files in the volume; `make e5-check` re-checks the running container. Weights are never
+# committed.
+embeddings:
+  # Second RQ1 embedder and the M03 tier-2 embedder (D1263), compose service embed-e5-cpu.
+  - id: multilingual-e5-large-instruct
+    service: embed-e5-cpu
+    repo: intfloat/multilingual-e5-large-instruct
+    revision: 274baa43b0e13e37fafa6428dbc7938e62e5c439
+    license: MIT
+    weights:
+      - path: onnx/model.onnx
+        sha256: e3aeea5355352d826bd952a9a96fab206c6c72d1a429c8773c9da5ac16e44af5
+        size_bytes: 686499
+      - path: onnx/model.onnx_data
+        sha256: 4c13ca44e40a7ee86b461398cdee003d656e39f3fa87e1b3152fbada3e61b506
+        size_bytes: 2235367440
+      - path: tokenizer.json
+        sha256: f59925fcb90c92b894cb93e51bb9b4a6105c5c249fe54ce1c704420ac39b81af
+        size_bytes: 17082756
+    # The instruct variant: queries take the instruction, passages no prefix (model card, D1263).
+    query_prefix: "Instruct: Given a German legal question, retrieve the statute passage that answers it\nQuery: "
+    doc_prefix: ""
+    max_input_tokens: 512
+    dim: 1024
