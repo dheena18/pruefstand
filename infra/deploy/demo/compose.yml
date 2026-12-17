@@ -8,8 +8,8 @@
 # can be created next to the production demo). The production `rag-demo` publishes nothing (cloudflared of T8.5 reaches rag-demo:8000 over demo-net; the smoke runs
 # `docker compose exec`). Only the test instance `rag-demo-e2e` (profile e2e, nightly) also joins `e2e-edge`, because Docker
 # cannot publish a port from an internal network; it listens on 127.0.0.1 only. Limits: the demo profile sums to
-# 4 vCPU / 7 GB (ADR-0012 allows 4 vCPU / 8 GB). The e2e run is its own project with its own backing services, again
-# 4 vCPU / 7 GB; both together are 8 vCPU / 14 GB (see D1309). The DEMO_* and TRUSTED_PROXY_HOPS
+# 4 vCPU / 7.5 GB (ADR-0012 allows 4 vCPU / 8 GB; embed 1.5 GB, D1408). The e2e run is its own project with its own
+# backing services, again 4 vCPU / 7.5 GB; both together are 8 vCPU / 15 GB (see D1309, D1408). The DEMO_* and TRUSTED_PROXY_HOPS
 # variables are passed through from the calling shell only when set (an empty value would fail the settings parse).
 # T8.5 adds the cloudflared service and the nightly deploy. No secrets here.
 
@@ -125,7 +125,7 @@ services:
       MKL_NUM_THREADS: ${LIVE_EMBED_THREADS:-1}
     volumes:
       - ${LIVE_MODEL_DIR:-${HOME}/.cache/pruefstand/models}/tei:/data
-    mem_limit: 1g
+    mem_limit: 1536m  # D1408: peak 1008 MiB of 1 GiB under the abuse test; 1.5x headroom
     cpus: ${LIVE_EMBED_CPUS:-1}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:80/health"]
