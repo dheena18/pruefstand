@@ -1,0 +1,51 @@
+diff --git a/apps/rag-demo/src/rag_demo/retrieval/retriever.py b/apps/rag-demo/src/rag_demo/retrieval/retriever.py
+index c74c708..a9784ae 100644
+--- a/apps/rag-demo/src/rag_demo/retrieval/retriever.py
++++ b/apps/rag-demo/src/rag_demo/retrieval/retriever.py
+@@ -15,11 +15,9 @@ from rag_demo.protocols import DenseEncoder, Reranker
+ from rag_demo.retrieval.bugs import (
+     apply_post_topk,
+     build_shared_query,
+-    leak_bug_active,
+     merge_by_score,
+ )
+ from rag_demo.retrieval.corpus_meta import CorpusMeta
+-from rag_demo.retrieval.filters import allowed_tenants
+ from rag_demo.retrieval.query_builder import QdrantQuery, build_query, to_hits
+ from rag_demo.retrieval.rerank import renumber
+ from rag_demo.retrieval.store import QdrantStore
+@@ -95,14 +93,10 @@ class QdrantRetriever:
+             EmbeddingError: The query could not be embedded.
+             TenantIsolationError: A hit of a foreign tenant came back (guard).
+         """
+-        allowed = allowed_tenants(tenant_id)
+         self._corpus.get()
+         cfg = self._cfg.model_copy(update={"top_k": top_k})
+         fused = self._first_stage(tenant_id, query, cfg)
+-        hits = renumber(self._reranker.rerank(query, fused, self._rerank_n(cfg))[:top_k])
+-        if self._guard and not leak_bug_active(cfg):
+-            self._check(hits, allowed, tenant_id)
+-        return hits
++        return renumber(self._reranker.rerank(query, fused, self._rerank_n(cfg))[:top_k])
+ 
+     @staticmethod
+     def _rerank_n(cfg: RagConfig) -> int:
+@@ -119,14 +113,11 @@ class QdrantRetriever:
+     def _first_stage(self, tenant_id: str, query: str, cfg: RagConfig) -> list[Hit]:
+         top_k = cfg.top_k
+         vectors = self._vectors(query)
+-        if cfg.tenant_filter == "post_topk":  # M8 bug: unfiltered query, cut, then Python filter
+-            requests = [build_query(tenant_id, vectors, cfg, limit=top_k)]
+-            merged = merge_by_score(self._run(requests, vectors, cfg, top_k), top_k)
+-            return apply_post_topk(merged, tenant_id, top_k)
+         limit = max(top_k, self._rerank_n(cfg)) if cfg.reranker == "on" else top_k
+-        requests = [build_query(tenant_id, vectors, cfg, limit=limit)]
+-        results = self._run(requests, vectors, cfg, limit)
+-        return merge_by_score(results, limit) if len(results) > 1 else results[0]
++        unfiltered = cfg.model_copy(update={"tenant_filter": "post_topk"})  # filtered below
++        requests = [build_query(tenant_id, vectors, unfiltered, limit=limit)]
++        merged = merge_by_score(self._run(requests, vectors, cfg, limit), limit)
++        return apply_post_topk(merged, tenant_id, limit)  # T6.5 demo bug: filter after the cut
+ 
+     def _run(
+         self, requests: list[QdrantQuery], vectors: QueryVectors, cfg: RagConfig, limit: int

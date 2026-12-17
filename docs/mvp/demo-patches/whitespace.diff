@@ -1,0 +1,25 @@
+diff --git a/apps/rag-demo/configs/rag.gpu.yaml b/apps/rag-demo/configs/rag.gpu.yaml
+index 7233e87..e347a22 100644
+--- a/apps/rag-demo/configs/rag.gpu.yaml
++++ b/apps/rag-demo/configs/rag.gpu.yaml
+@@ -6,6 +6,8 @@
+ # rerank-cpu at RERANK_URL (bge-reranker-v2-m3 on the VM CPU, no auth): top 10 fused hits, passages cut to 256 tokens,
+ # one batched request; rerank.on_retrieve: true keeps it on for POST /v1/retrieve too (false only when T3.1b records
+ # the D222 fallback).
++#
++# Values below are grouped by component: models, reranker, generation, then the bug switches.
+ profile: gpu
+ generator:
+   model: qwen3.8:27b-q8_0
+diff --git a/apps/rag-demo/src/rag_demo/retrieval/retriever.py b/apps/rag-demo/src/rag_demo/retrieval/retriever.py
+index c74c708..d7118cc 100644
+--- a/apps/rag-demo/src/rag_demo/retrieval/retriever.py
++++ b/apps/rag-demo/src/rag_demo/retrieval/retriever.py
+@@ -116,6 +116,7 @@ class QdrantRetriever:
+         sparse = self._sparse.encode_query(self._analyzer.tokens(query))
+         return QueryVectors(dense=dense, sparse=sparse)
+ 
++    # First stage: one fused Qdrant query (dense + sparse); the reranker comes after it.
+     def _first_stage(self, tenant_id: str, query: str, cfg: RagConfig) -> list[Hit]:
+         top_k = cfg.top_k
+         vectors = self._vectors(query)
