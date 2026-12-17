@@ -124,3 +124,50 @@ All results are reported, whatever they show, including if the naive gate detect
   - Every table carries an `insufficient_data` row: the count of such decisions per variant and tier.
 - `PASS`, `WARN` and `FAIL` are scored as in §5.
 - Pending entries of `index.yaml` are refused by the scorer itself, not only left out by its caller.
+
+**A2 (2026-12-10, before any RQ3 run; owner-approved GPU budget, D1327): reduced run set. This is a deviation
+from the original pre-registration (§2, §4, §5), recorded before the runs as §6 requires ("A cut changes the
+pre-registered analysis and is reported as a deviation").**
+
+- Why: the A40 cluster is gone; GPU time is now rented by the minute (about 13 GPU hours in total for all
+  remaining GPU work). The pre-registered RQ3 set (52 runs, 20 dose-response runs and the true-effect reference
+  runs, each about release-sized) needs at least about 3 000 GPU minutes on its own.
+- Dropped:
+  - §5 dose-response: not run.
+  - §4 true effect: no reference runs, no matched `BASE` re-runs, no Δ̂_true. "Should-detect" becomes
+    "`expected.status` is `FAIL`" in `index.yaml`, so the primary outcome is the detection rate against each
+    entry's `expected` outcome, not against Δ̂_true ≥ δ. The "correctly passed / flagged anyway" table is not
+    produced.
+  - §2 repeats: every entry runs once; no-ops are not run 3×. `BASE` runs once: the first-gate `main` run (J4 of
+    the budget plan) serves as `BASE` when its `eval_fingerprint` equals the entries' fingerprint; otherwise one
+    `BASE` run is made.
+  - The nightly table (M06 and the nightly rows of M14, M15, M20) and the `normaliser` row (M20): not run, because
+    nightlies are not funded. Report code and macros that expect a nightly detection number (e.g. the
+    `rqThreeNightlyDetectionStatistical` macro of #293's `gen_macros`) treat it as optional: it is omitted (left
+    undefined) instead of failing; that fix is in #293 (Agent D).
+  - M11 stays skipped (pending).
+- Kept, new runs (PR tier, `smoke` + `core` + `robust_pr`, PR judge): M02, M05, M10, M12, M13, M17. In the base
+  budget only about 3 of them fit; the rest run only if budget remains after the first gate run. Whatever runs
+  is reported, and the order is fixed here: M10, M12, M17, M02, M05, M13.
+- Kept, reused runs (no extra GPU time). Each is scored as its entry only where the change is the same; otherwise
+  it is reported as a proxy in its own row, outside the detection rate:
+  - M01: the T6.5 "reranker off" demo PR. It is the same `reranker: "off"` change, so it is scored as M01.
+  - M08: the T6.5 tenant-filter demo PR. It is a code bug (filter after the top-k cut) with the effect of the
+    `tenant_filter: post_topk` switch, not the switch itself, so it is a **proxy** row.
+  - N01: the T6.5 whitespace demo PR. It also changes a Python comment, so the image is rebuilt, so it is a
+    **proxy** row.
+  - N09: the T6.3 `quant_swap` churn run. It counts as N09 only after N09 leaves `pending` in `index.yaml`
+    (T7.1b); until then it is not scored (A1: pending entries are refused).
+  - Reused runs were gated against the store's `main` baseline. They are re-scored against `BASE` from their
+    stored runs: decisions are recomputed and nothing is regenerated.
+  - None of these runs exists when A2 is written (T6.3 and T6.5 have not run; no GPU since the cluster was
+    lost), so no outcome was known. Every reused run is scored, or reported as a proxy row, whatever its
+    result; a reused run is never dropped or swapped for a new one after its outcome is seen.
+- Unchanged: the three gate variants and their rules (§3), A1's status scoring, the re-run rules for infra
+  errors, `judge_fallback` and incomplete runs, the A/A replay arm with σ_d from T6.3 (now from the reduced T6.3
+  set), likely_cause validation for the entries that run, and the reporting rule (§7).
+- Consequence: the Wilson CIs are very wide. The minimum scored detection set is the about 3 new runs of the
+  base budget plus M01, so n = 4, and 4 of 4 has a Wilson lower bound of about 0.51. With n = 6, 6 of 6 gives
+  about 0.61; with all 6 new runs plus M01, n = 7. RQ3 is reported as a small pilot of the gate variants, not as a detection-rate estimate, and the
+  report says so next to every table.
+
