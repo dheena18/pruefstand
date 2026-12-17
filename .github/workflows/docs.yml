@@ -146,6 +146,8 @@ jobs:
     permissions:
       contents: read
       actions: read  # download the dashboard-site artefact of the triggering run
+    outputs:
+      placeholder: ${{ steps.find.outputs.placeholder }}
     steps:
       - name: Provenance check (a failure ends the job, nothing is deployed, UI13-09)
         env:
@@ -240,3 +242,50 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  post-deploy-smoke:
+    name: post-deploy-smoke
+    # Read-only Playwright smoke of the live site (T8.5 S4, ui-spec §14.3). Step 0 polls build-id.txt until Pages
+    # serves THIS build (R13 P5.5); a failure marks this dashboard-site as not good (runbook §9 "last good").
+    needs: [site, deploy]
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      BASE_URL: https://dheena18.github.io/pruefstand
+      EXPECTED_BUILD_ID: ${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.id }}
+      PLACEHOLDER: ${{ needs.site.outputs.placeholder == 'true' && '1' || '0' }}
+      NOCACHE: ${{ github.run_id }}-${{ github.run_attempt }}
+      BUILD_ID_TIMEOUT_S: "600"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Install
+        run: corepack enable && (cd apps/dashboard && pnpm install --frozen-lockfile)
+      - name: Install Chromium (Playwright 1.56.1)
+        run: (cd apps/dashboard && pnpm exec playwright install --with-deps chromium)
+      - name: Smoke the deployed site (smoke.deployed.spec.ts)
+        run: (cd apps/dashboard && pnpm exec playwright test -c playwright.deployed.config.ts)
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f apps/dashboard/test-results-deployed/summary.md ]; then
+            cat apps/dashboard/test-results-deployed/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload the Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: post-deploy-smoke-report
+          path: apps/dashboard/test-results-deployed
+          retention-days: 14
