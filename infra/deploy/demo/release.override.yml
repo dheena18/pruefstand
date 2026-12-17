@@ -1,0 +1,14 @@
+# Override of infra/deploy/demo/compose.yml for the production demo on the VM (T8.5 S6, D1402): rag-demo and the
+# one-shot index run the cosign-verified release image BY DIGEST (pulled beforehand by demo-nightly.yml) instead
+# of a local build. DEMO_IMAGE is `ghcr.io/dheena18/rag-demo@sha256:<digest>`, regex-checked by the workflow. An
+# override fragment, not a compose file: named outside the `compose*.yml` pattern of scripts/check_compose.py,
+# because the digest is known only at run time (as leakprobe.override.yml, D1401).
+services:
+  index:
+    image: ${DEMO_IMAGE:?DEMO_IMAGE is required}
+    build: !reset null
+    pull_policy: missing
+  rag-demo:
+    image: ${DEMO_IMAGE:?DEMO_IMAGE is required}
+    build: !reset null
+    pull_policy: missing
