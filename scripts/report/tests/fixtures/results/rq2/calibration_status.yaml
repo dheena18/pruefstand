@@ -1,0 +1,3 @@
+passed: false
+judge: ollama/gemma3:12b
+judge_epoch: 1
